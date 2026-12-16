@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>IA DOTA v2 · Terminal +EV</title>
+  <link rel="icon" type="image/svg+xml" href="/favicon.ico" />
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-title">IA DOTA v2</span>
+      <span class="brand-sub">Terminal Táctica +EV</span>
+    </div>
+    <div class="status-badges">
+      <span id="badge-brave" class="badge badge-muted">Brave: —</span>
+      <span id="badge-patch" class="badge badge-muted">Parche: —</span>
+      <span id="badge-steam" class="badge badge-muted">Steam: —</span>
+      <span id="badge-meta" class="badge badge-muted">Meta: —</span>
+      <span id="badge-watcher" class="badge badge-muted">Watcher: OFF</span>
+    </div>
+    <div class="top-actions">
+      <button id="btn-reload-meta" class="btn btn-sec" type="button">Recargar Meta</button>
+      <button id="btn-restart-brave" class="btn btn-sec" type="button">Reiniciar Brave</button>
+      <button id="btn-debug-raw" class="btn btn-sec" type="button">Debug Raw</button>
+      <button id="btn-history-jump" class="btn btn-sec" type="button">Historial JSONs</button>
+      <button id="btn-shutdown" class="btn btn-danger" type="button" title="Apagar servidor local">Apagar</button>
+    </div>
+  </header>
+
+  <form id="extract-form" class="extract-bar card" novalidate>
+    <div class="extract-input-wrap">
+      <textarea
+        id="input-urls"
+        rows="2"
+        placeholder="Pega URL(s) de CyberScore y pulsa Enter (Shift+Enter para varias líneas; ej: https://cyberscore.live/matches/123456/ 1-0)"
+      ></textarea>
+    </div>
+    <div class="extract-controls">
+      <label class="field-inline">
+        <span>Intervalo</span>
+        <select id="watch-interval">
+          <option value="45">45s</option>
+          <option value="60" selected>60s</option>
+          <option value="90">90s</option>
+        </select>
+      </label>
+      <button id="btn-extract" class="btn btn-pri" type="submit">Extraer Ahora</button>
+      <button id="btn-watch-start" class="btn btn-live" type="button">Seguir en Vivo (Watch)</button>
+      <button id="btn-watch-stop" class="btn btn-danger" type="button" disabled>Detener Watch</button>
+    </div>
+    <div id="extract-banner" class="extract-banner hidden" role="status" aria-live="polite">
+      <div class="banner-row">
+        <span id="extract-spinner" class="spinner hidden"></span>
+        <strong id="extract-banner-title"></strong>
+      </div>
+      <div id="extract-banner-detail" class="banner-detail"></div>
+    </div>
+  </form>
+
+  <main class="main-grid">
+    <aside class="left-col">
+      <section class="card">
+        <div class="card-head">
+          <h2>Puente a Gemini (JSON Ciego)</h2>
+          <span id="file-pill" class="pill pill-muted">Sin captura</span>
+        </div>
+        <div class="btn-row">
+          <button id="btn-copy-json" class="btn btn-pri btn-wide" type="button" disabled>
+            📋 Copiar JSON Ciego
+          </button>
+          <button id="btn-view-json" class="btn btn-sec" type="button" disabled>Ver JSON</button>
+          <button id="btn-download-json" class="btn btn-sec" type="button" disabled>Descargar .json</button>
+        </div>
+        <div id="copy-status" class="copy-status">Listo para copiar payload sin cuotas.</div>
+      </section>
+
+      <section class="card">
+        <div class="card-head">
+          <h2>Mercado Privado (Solo UI)</h2>
+          <span class="pill pill-warn">NUNCA en JSON</span>
+        </div>
+        <div id="market-box" class="market-box muted">
+          Sin datos de cuotas en memoria.
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="card-head">
+          <h2>Calculadora +EV / Kelly</h2>
+          <span id="ev-tier-pill" class="pill pill-muted">Standard</span>
+        </div>
+        <div class="calc-grid">
+          <label class="calc-field calc-span2">
+            <span>Lado a apostar</span>
+            <select id="calc-side">
+              <option value="radiant">Radiant</option>
+              <option value="dire">Dire</option>
+            </select>
+          </label>
+          <label class="calc-field">
+            <span>Prob. Gemini (%)</span>
+            <input id="calc-prob" type="number" min="1" max="99" step="0.5" value="55" />
+          </label>
+          <label class="calc-field">
+            <span>Cuota Bookie</span>
+            <input id="calc-odds" type="number" min="1.01" max="50" step="0.01" value="1.95" />
+          </label>
+          <label class="calc-field">
+            <span>Bankroll</span>
+            <input id="calc-bankroll" type="number" min="1" step="10" value="1000" />
+          </label>
+          <label class="calc-field">
+            <span>Fracción Kelly</span>
+            <select id="calc-kelly">
+              <option value="0.25" selected>0.25x</option>
+              <option value="0.5">0.5x</option>
+              <option value="1">1.0x</option>
+            </select>
+          </label>
+        </div>
+        <div id="calc-results" class="calc-results"></div>
+      </section>
+    </aside>
+
+    <section class="right-col">
+      <div id="tier-alert" class="alert-banner alert-danger hidden"></div>
+
+      <section class="card" id="match-overview">
+        <div class="overview-top">
+          <div>
+            <h1 id="match-title" class="match-title">Esperando extracción...</h1>
+            <div id="match-sub" class="match-sub">Pega una URL de CyberScore o carga un JSON guardado.</div>
+          </div>
+          <div id="match-mode-pill" class="pill pill-muted">—</div>
+        </div>
+        <div id="stat-alerts" class="alerts-list"></div>
+        <div id="series-breakdown" class="maps-grid"></div>
+      </section>
+
+      <section id="live-hud-card" class="card hidden">
+        <div class="card-head">
+          <h2>Estado en Vivo</h2>
+          <span id="live-clock" class="pill pill-live">00:00</span>
+        </div>
+        <div id="live-hud-metrics" class="hud-metrics"></div>
+        <div id="live-structures" class="structures-grid"></div>
+        <div id="watcher-feed-wrap" class="watcher-feed-wrap hidden">
+          <h3>Cambios del Watcher</h3>
+          <ul id="watcher-feed" class="watcher-feed"></ul>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="card-head">
+          <h2>Tabla Táctica 5v5</h2>
+          <span id="roster-source" class="pill pill-muted">—</span>
+        </div>
+        <div class="table-wrap">
+          <table class="roster-table">
+            <thead>
+              <tr>
+                <th>Pos</th>
+                <th>Jugador</th>
+                <th>Rank</th>
+                <th>Héroe / Parche</th>
+                <th>Lvl</th>
+                <th>KDA</th>
+                <th>NW</th>
+                <th>GPM</th>
+                <th>BB</th>
+                <th>Key Items</th>
+              </tr>
+            </thead>
+            <tbody id="roster-tbody">
+              <tr><td colspan="10" class="muted center">Sin datos de alineación.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section id="delayed-snap-card" class="card hidden">
+        <div class="card-head">
+          <h2>Steam Delayed Snapshot</h2>
+          <span id="delayed-snap-time" class="pill pill-warn">—</span>
+        </div>
+        <div id="delayed-snap-warning" class="alert-banner alert-warn"></div>
+        <div id="delayed-snap-builds" class="delayed-grid"></div>
+      </section>
+    </section>
+  </main>
+
+  <section class="bottom-panel card" id="bottom-panel">
+    <details id="bottom-details">
+      <summary>Logs en Vivo &amp; Historial de JSONs Guardados</summary>
+      <div class="bottom-grid">
+        <div>
+          <div class="subhead">
+            <h3>Logs del Extractor</h3>
+            <span id="log-count" class="muted">0 líneas</span>
+          </div>
+          <pre id="logs-box" class="logs-box">Sin logs aún.</pre>
+        </div>
+        <div>
+          <div class="subhead">
+            <h3>Últimos JSONs Guardados</h3>
+            <button id="btn-refresh-recent" class="btn btn-sec btn-xs" type="button">Actualizar</button>
+          </div>
+          <ul id="recent-list" class="recent-list">
+            <li class="muted">Cargando historial...</li>
+          </ul>
+        </div>
+      </div>
+    </details>
+  </section>
+
+  <dialog id="modal-viewer" class="modal">
+    <div class="modal-head">
+      <h3 id="modal-title">Inspector JSON</h3>
+      <button id="modal-close" class="btn btn-sec btn-xs" type="button">Cerrar</button>
+    </div>
+    <pre id="modal-pre" class="modal-pre"></pre>
+  </dialog>
+
+  <script src="/static/render.js"></script>
+  <script src="/static/app.js"></script>
+</body>
+</html>

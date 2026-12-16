@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0f172a"/>
+      <stop offset="100%" stop-color="#090d16"/>
+    </linearGradient>
+    <linearGradient id="rad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#38bdf8"/>
+      <stop offset="100%" stop-color="#22c55e"/>
+    </linearGradient>
+    <linearGradient id="dire" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#f87171"/>
+      <stop offset="100%" stop-color="#dc2626"/>
+    </linearGradient>
+  </defs>
+  <rect width="128" height="128" rx="28" fill="url(#bg)"/>
+  <rect x="4" y="4" width="120" height="120" rx="24" fill="none" stroke="#1e293b" stroke-width="2"/>
+  <path d="M24 94 L24 30 Q24 24 30 24 L94 24 L76 42 L42 42 L42 76 Z" fill="url(#rad)"/>
+  <path d="M104 34 L104 98 Q104 104 98 104 L34 104 L52 86 L86 86 L86 52 Z" fill="url(#dire)"/>
+  <line x1="28" y1="100" x2="100" y2="28" stroke="#e2e8f0" stroke-width="6" stroke-linecap="round" opacity="0.92"/>
+  <circle cx="64" cy="64" r="18" fill="#0b0f14" stroke="#e2e8f0" stroke-width="4"/>
+  <text x="64" y="69" text-anchor="middle" font-family="sans-serif" font-size="14" font-weight="800" fill="#38bdf8">+EV</text>
+</svg>

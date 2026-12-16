@@ -1,0 +1,27 @@
+# Entorno y credenciales locales (conservar .env.example como plantilla)
+.env
+.env.*
+!.env.example
+
+# Entornos virtuales y artefactos de Python
+.venv/
+venv/
+env/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Datos generados localmente, cachés y logs
+analisis/
+cache/
+logs/
+
+# Documentación local con rutas absolutas del equipo
+DOCUMENTACION.md
+
+# Archivos del sistema
+.DS_Store
+Thumbs.db
