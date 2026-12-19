@@ -1,6 +1,55 @@
 # dota2-telemetry-engine
 
+[![CI](https://github.com/felix-pastorc/dota2-telemetry-engine/actions/workflows/ci.yml/badge.svg)](https://github.com/felix-pastorc/dota2-telemetry-engine/actions/workflows/ci.yml)
+
 Plataforma local de ingesta de telemetría, sincronización oficial de parches y análisis estadístico en tiempo real para partidas competitivas de Dota 2. Combina fuentes GraphQL/REST públicas con extracción de estado en navegador y expone los resultados mediante una API HTTP en FastAPI, un dashboard local y una interfaz CLI.
+
+## Arquitectura
+
+```mermaid
+flowchart LR
+    subgraph EXT["Fuentes externas"]
+        VDF["Valve Datafeeds"]
+        STZ["Stratz GraphQL"]
+        OD["OpenDota"]
+        STM["Steam Web API"]
+        CS["CyberScore (vía Brave/Selenium)"]
+    end
+
+    subgraph BRW["browser/"]
+        BM["brave_manager / cyberscore_scraper"]
+    end
+
+    subgraph CORE["core/"]
+        ING["patch_sync / meta_apis / steam_live"]
+        PRS["cyberscore_parser / stats / structures"]
+        MB["match_builder"]
+        PC["payload_ciego (analisis/)"]
+        CP["contexto_privado (solo memoria)"]
+    end
+
+    subgraph WEB["web/"]
+        API["FastAPI (server.py / service.py)"]
+        STATE["AppState (RLock)"]
+        WATCH["MatchWatcher"]
+        UI["UI local (web/static/)"]
+    end
+
+    VDF --> ING
+    STZ --> ING
+    OD --> ING
+    STM --> ING
+    CS --> BM --> PRS
+    ING --> MB
+    PRS --> MB
+    MB --> PC
+    MB --> CP
+    PC --> API
+    CP --> API
+    API <--> STATE
+    WATCH <--> STATE
+    API --> UI
+```
 
 ## Arquitectura y retos técnicos
 
@@ -129,3 +178,7 @@ PYTHONDONTWRITEBYTECODE=1 .venv/bin/python -B -m unittest discover -s tests -v
 ```
 
 La suite ejecuta 36 pruebas en total; la prueba de paridad histórica en `tests/test_match_builder.py` se omite automáticamente con `skipTest` cuando no está presente el script de referencia heredado fuera del repositorio.
+
+## Licencia
+
+Este proyecto se distribuye bajo la licencia [MIT](LICENSE).
