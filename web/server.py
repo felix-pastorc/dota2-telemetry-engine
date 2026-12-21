@@ -60,6 +60,14 @@ def create_app(preload=True):
         version="2.0.0",
         lifespan=lifespan,
     )
+
+    @app.middleware("http")
+    async def no_cache_static_middleware(request: Request, call_next):
+        response = await call_next(request)
+        if request.url.path == "/" or request.url.path.startswith("/static/"):
+            response.headers["Cache-Control"] = "no-cache"
+        return response
+
     app.state.app_state = state
     app.state.watcher = watcher
     app.state.shutdown_fn = lambda: os.kill(os.getpid(), signal.SIGTERM)
@@ -167,6 +175,18 @@ def create_app(preload=True):
     @app.get("/api/debug/raw")
     async def get_debug_raw():
         return service.debug_raw(state)
+
+    @app.post("/api/folder/open")
+    def post_open_folder(request: Request):
+        client_host = request.client.host if request.client else ""
+        if client_host not in ("127.0.0.1", "::1", "localhost", "testclient"):
+            raise HTTPException(status_code=403, detail="Apertura de carpeta solo permitida desde localhost.")
+        try:
+            res = service.abrir_carpeta_analisis()
+            state.log_callback(f"📁 Carpeta de JSONs abierta: {res.get('path')}", level="info")
+            return res
+        except Exception as exc:
+            raise HTTPException(status_code=500, detail=f"No se pudo abrir la carpeta: {exc}") from exc
 
     @app.post("/api/shutdown")
     def post_shutdown(request: Request):

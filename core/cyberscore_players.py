@@ -116,12 +116,14 @@ def limpiar_falsos_ceros_heroes_live(heroes_live, reloj_cs, fuente_live):
     todos_xpm_cero = all(_safe_int_cs(h.get("xpm")) == 0 for h in copia_heroes)
     todos_items_vacios = all(not (h.get("key_items") or []) for h in copia_heroes)
     todos_xp_cero = all(_safe_int_cs(h.get("xp")) == 0 for h in copia_heroes)
+    hay_lvl_mayor_1 = any(_safe_int_cs(h.get("lvl")) >= 2 for h in copia_heroes)
+    hay_nw_early = any(_safe_int_cs(h.get("nw")) >= 800 for h in copia_heroes)
 
     for h in copia_heroes:
-        if reloj_seg > 180 and todos_lh_dn_cero:
+        if todos_lh_dn_cero and (reloj_seg > 180 or (reloj_seg >= 60 and hay_nw_early)):
             h.pop("lh", None)
             h.pop("dn", None)
-        if reloj_seg > 180 and todos_xpm_cero:
+        if todos_xpm_cero and (reloj_seg > 180 or hay_lvl_mayor_1):
             h.pop("xpm", None)
         if reloj_seg > 300 and todos_items_vacios:
             h.pop("key_items", None)

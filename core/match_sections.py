@@ -143,6 +143,15 @@ def construir_lineups_y_alerts(
                 f"tiene major_rework_or_shift en {estado_patch_ef['patch']} (edad {dias_patch_act}d)"
             )
 
+        picks_pro_val = int(meta_pr.get("picks_pro", 0) or 0)
+        wins_pro_val = int(meta_pr.get("wins_pro", 0) or 0)
+        raw_w95_pro = meta_pr.get("wilson_95")
+        if isinstance(raw_w95_pro, (list, tuple)) and len(raw_w95_pro) == 2:
+            w95_pro = [float(raw_w95_pro[0]), float(raw_w95_pro[1])]
+        else:
+            w95_pro = wilson_ci_95(wins_pro_val, picks_pro_val)
+        rel_pro = meta_pr.get("reliability") or clasificar_fiabilidad(picks_pro_val)
+
         lineup_por_lado[lado].append({
             "team_pick_order": None,
             "pos": pos_jugador,
@@ -154,11 +163,13 @@ def construir_lineups_y_alerts(
             "patch_status": patch_status,
             "player_hero_pro": player_hero_pro_val,
             "hero_pro_30d_rolling": {
-                "picks": meta_pr.get("picks_pro", 0),
+                "picks": picks_pro_val,
                 "bans": meta_pr.get("bans_pro", 0),
                 "ranking_picks": meta_pr.get("ranking_picks_pro", 999),
                 "ranking_disputa": meta_pr.get("ranking_contest_pro", 999),
                 "eb_wr": meta_pr.get("eb_wr", 50.0),
+                "wilson_95": w95_pro,
+                "reliability": rel_pro,
             },
         })
 

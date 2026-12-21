@@ -338,10 +338,23 @@ def construir_draft_matchups_stratz(heroes_rad_info, heroes_dire_info, timeout_s
                     notable_synergies_with.append({"side": side_label, "heroes": [nom_a, nom_b], "synergy": syn_val, "winrate": wr_val, "matches": mc})
 
     notable_synergies_with.sort(key=lambda x: (x["synergy"], x["matches"]), reverse=True)
+    all_counters_compact = [
+        {
+            "counter_hero": c["counter_hero"],
+            "counter_side": c["counter_side"],
+            "target_hero": c["target_hero"],
+            "target_side": c["target_side"],
+            "synergy": c["synergy"],
+            "winrate": c["winrate"],
+            "matches": c["matches"],
+        }
+        for c in notable_counters_vs
+    ]
     return {
         "source": "stratz_divine_immortal",
         "caveat": "DIVINE_IMMORTAL pubs sin filtro de rol; synergy = ventaja relativa sobre WR base pub (ponderar bajo en flex picks)",
         "notable_counters_vs": counters_filtrados,
+        "all_counters_vs": all_counters_compact,
         "notable_synergies_with": notable_synergies_with[:4],
     }
 

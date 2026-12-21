@@ -22,6 +22,10 @@ logs/
 # Documentación local con rutas absolutas del equipo
 DOCUMENTACION.md
 
+# Tailwind CSS standalone binary
+.tailwindcss
+.tailwindcss.exe
+
 # Archivos del sistema
 .DS_Store
 Thumbs.db

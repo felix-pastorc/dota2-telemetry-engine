@@ -126,7 +126,10 @@ class TestWebApi(unittest.TestCase):
 
         self.assertIsNone(st_done["ultimo_error_extraccion"])
         self.assertGreaterEqual(st_done["revision"], 1)
-        filename = st_done["extraccion"]["resumen_ultimo"]["filename"]
+        resumen_ult = st_done["extraccion"]["resumen_ultimo"]
+        filename = resumen_ult["filename"]
+        self.assertNotEqual(resumen_ult["title"], "Radiant vs Dire")
+        self.assertIn(" vs ", resumen_ult["title"])
 
         res_cur = self.client.get("/api/current")
         self.assertEqual(res_cur.status_code, 200)
@@ -342,6 +345,24 @@ class TestWebApi(unittest.TestCase):
 
         time.sleep(0.35)
         self.assertEqual(called, [True])
+
+    def test_09_open_folder_endpoint(self):
+        fake_res = {"ok": True, "path": self._tmpdir.name}
+        with patch.object(service, "abrir_carpeta_analisis", return_value=fake_res) as mock_open:
+            res = self.client.post("/api/folder/open")
+            self.assertEqual(res.status_code, 200)
+            self.assertEqual(res.json(), fake_res)
+            mock_open.assert_called_once()
+
+    def test_10_static_no_cache_headers(self):
+        for path in ("/", "/static/styles.css", "/static/tw.css", "/static/render.js", "/static/app.js"):
+            res = self.client.get(path)
+            self.assertEqual(res.status_code, 200, f"Falló {path}: {res.status_code}")
+            self.assertEqual(
+                res.headers.get("cache-control"),
+                "no-cache",
+                f"Falta Cache-Control: no-cache en {path}: {res.headers.get('cache-control')}",
+            )
 
 
 if __name__ == "__main__":
