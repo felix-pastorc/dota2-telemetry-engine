@@ -114,6 +114,9 @@ def limpiar_falsos_ceros_heroes_live(heroes_live, reloj_cs, fuente_live):
 
     todos_lh_dn_cero = all(_safe_int_cs(h.get("lh")) == 0 and _safe_int_cs(h.get("dn")) == 0 for h in copia_heroes)
     todos_xpm_cero = all(_safe_int_cs(h.get("xpm")) == 0 for h in copia_heroes)
+    todos_gpm_cero = all(_safe_int_cs(h.get("gpm")) == 0 for h in copia_heroes)
+    todos_gold_cero = all(_safe_int_cs(h.get("gold")) == 0 for h in copia_heroes)
+    todos_lvl_uno = all(_safe_int_cs(h.get("lvl")) <= 1 for h in copia_heroes)
     todos_items_vacios = all(not (h.get("key_items") or []) for h in copia_heroes)
     todos_xp_cero = all(_safe_int_cs(h.get("xp")) == 0 for h in copia_heroes)
     hay_lvl_mayor_1 = any(_safe_int_cs(h.get("lvl")) >= 2 for h in copia_heroes)
@@ -125,6 +128,12 @@ def limpiar_falsos_ceros_heroes_live(heroes_live, reloj_cs, fuente_live):
             h.pop("dn", None)
         if todos_xpm_cero and (reloj_seg > 180 or hay_lvl_mayor_1):
             h.pop("xpm", None)
+        if reloj_seg > 180 and todos_gpm_cero:
+            h.pop("gpm", None)
+        if reloj_seg > 180 and todos_gold_cero:
+            h.pop("gold", None)
+        if reloj_seg > 180 and todos_lvl_uno:
+            h.pop("lvl", None)
         if reloj_seg > 300 and todos_items_vacios:
             h.pop("key_items", None)
         if es_fuente_cs:

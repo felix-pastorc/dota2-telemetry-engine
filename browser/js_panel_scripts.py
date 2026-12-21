@@ -44,6 +44,8 @@ const esExcluido = (el) => {
         txtUp.includes('CARA A CARA') || txtUp.includes('ETAPA DEL TORNEO') ||
         txtUp.includes('JUGADORES') || txtUp.includes('ANALÍTICA') ||
         txtUp.includes('COMENTARIOS') || txtUp.includes('СOMENTARIOS') ||
+        txtUp.includes('TRANSMISIÓN') || txtUp.includes('TRANSMISION') ||
+        txtUp === 'STREAM' || txtUp === 'BROADCAST' ||
         txtUp.includes('SPOILER') || txtUp.includes('FAVORIT') || txtUp.includes('CHAT')
     ) return true;
     if (el.parentElement && el.parentElement.children && el.parentElement.children.length > 5) {

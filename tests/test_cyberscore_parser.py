@@ -86,6 +86,35 @@ class TestCyberScoreParser(unittest.TestCase):
             self.assertNotIn("lh", h)
             self.assertNotIn("dn", h)
 
+    def test_07c_limpiar_falsos_ceros_gpm_gold_y_lvl_default_en_overview(self):
+        """Regresión caso 195857: overview sin lvl/gpm/gold a min 6:40 no debe emitir lvl=1/gpm=0/gold=0."""
+        heroes = [
+            {
+                "side": "Radiant" if i < 5 else "Dire",
+                "pos": (i % 5) + 1,
+                "hero": f"Hero{i}",
+                "lvl": 1,
+                "nw": 2500 + (i * 100),
+                "kda": "1/1/1",
+                "gpm": 0,
+                "gold": 0,
+                "respawn_sec": 4 if i == 0 else 0,
+            }
+            for i in range(10)
+        ]
+        limpios = cyberscore_parser.limpiar_falsos_ceros_heroes_live(
+            heroes, reloj_cs=400, fuente_live="cyberscore_live"
+        )
+        for idx, h in enumerate(limpios):
+            self.assertNotIn("lvl", h)
+            self.assertNotIn("gpm", h)
+            self.assertNotIn("gold", h)
+            self.assertGreater(h["nw"], 0)
+            if idx == 0:
+                self.assertEqual(h["respawn_sec"], 4)
+            else:
+                self.assertNotIn("respawn_sec", h)
+
     def test_08_extraer_key_items_filtra_neutral_mochila_y_menores(self):
         p_live = {
             "has_aghs_scepter": True,
@@ -205,6 +234,35 @@ class TestCyberScoreParser(unittest.TestCase):
             )
         self.assertTrue(drv.clicked)
         self.assertEqual(cyberscore_parser._contar_picks_con_items_cyberscore(dm_despues), 10)
+
+    def test_20_cyberscore_statistics_octet_stream_y_excluye_transmision(self):
+        from browser import cyberscore_stats_client, js_panel_scripts
+        from core.logger import LogCollector
+
+        calls = []
+
+        class FakeDriver:
+            def set_script_timeout(self, _t):
+                pass
+
+            def execute_async_script(self, _script, url_stats, _timeout):
+                calls.append(url_stats)
+                return {
+                    "ok": True,
+                    "status": 200,
+                    "contentType": "application/octet-stream",
+                    "text": "\x83U$Fm\x99\x90l",
+                    "error": None,
+                }
+
+        collector = LogCollector()
+        res = cyberscore_stats_client._consultar_cyberscore_statistics_in_browser(
+            FakeDriver(), "team-synapse-vs-zero-tenacity-195861", match_id="195861", log_cb=collector
+        )
+        self.assertIsNone(res)
+        self.assertEqual(len(calls), 1, "Debe cortar al detectar application/octet-stream sin reintentar")
+        self.assertTrue(any("respuesta binaria" in m for m in collector.messages))
+        self.assertIn("TRANSMISIÓN", js_panel_scripts.SCRIPT_CLICK_PANEL_ESTADISTICAS_CS)
 
 
 if __name__ == "__main__":
