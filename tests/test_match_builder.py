@@ -659,6 +659,30 @@ class TestMatchBuilder(unittest.TestCase):
             self.assertEqual(maps[1]["duracion"], "30:20")
             self.assertIsNone(maps[2]["marcador_kills"])
 
+    def test_27_omite_steam_delayed_snapshot_en_initializing_y_too_early(self):
+        schema3, _ = build_10_heroes_193749()
+        m = build_base_match_dict(schema3, match_id=195805)
+        for status_val in ("initializing", "too_early_snapshot"):
+            with patch.object(match_builder, "construir_draft_matchups_stratz", return_value=None), \
+                 patch.object(patch_sync, "obtener_hero_ability_reference", return_value=[]), \
+                 patch.object(match_builder, "enriquecer_con_steam_live", return_value={
+                     "matched_game": False,
+                     "steam_live_status": status_val,
+                     "steam_delay_sec": 0,
+                     "pick_order_source": "unavailable",
+                     "pick_order_by_team": None,
+                     "team_pick_order_by_hid": {},
+                     "heroes_live": None,
+                     "nw_distribution": None,
+                     "steam_delayed_snapshot": None,
+                 }):
+                payload, _, _, _ = match_builder.estructurar_datos_para_apuestas(
+                    m, {}, {}, None, ESTADO_PATCH_MOCK
+                )
+            self.assertEqual(payload["meta_context"]["steam_live_status"], status_val)
+            self.assertIsNone(payload["meta_context"]["feed_delay_sec"])
+            self.assertNotIn("steam_delayed_snapshot", payload["live_state"])
+
 
 if __name__ == "__main__":
     unittest.main()

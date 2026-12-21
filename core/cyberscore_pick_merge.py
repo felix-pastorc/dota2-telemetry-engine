@@ -79,10 +79,19 @@ def es_valor_mas_rico(actual, nuevo, clave="", preferir_nuevo_live=False):
             return True
         if len(nuevo) == len(actual) and len(nuevo) > 0 and isinstance(nuevo[-1], dict) and isinstance(actual[-1], dict):
             if clave in ("towers_state", "barracks_state"):
-                def _contar_unos(elem):
-                    return (str(elem.get("value_radiant") or "") + str(elem.get("value_dire") or "")).count("1")
-                ones_new = _contar_unos(nuevo[-1])
-                ones_act = _contar_unos(actual[-1])
+                def _bits_estado(elem):
+                    return (str(elem.get("value_radiant") or "").strip() + str(elem.get("value_dire") or "").strip())
+
+                bits_new = _bits_estado(nuevo[-1])
+                bits_act = _bits_estado(actual[-1])
+                if not bits_new or not any(ch in ("0", "1") for ch in bits_new):
+                    return False
+                if not bits_act or not any(ch in ("0", "1") for ch in bits_act):
+                    return True
+                if len(bits_new) < len(bits_act):
+                    return False
+                ones_new = bits_new.count("1")
+                ones_act = bits_act.count("1")
                 if ones_new < ones_act:
                     return True
                 if ones_new > ones_act:

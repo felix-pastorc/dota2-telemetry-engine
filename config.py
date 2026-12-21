@@ -183,15 +183,10 @@ CYBERSCORE_ITEMS_MENORES_IGNORAR = {
     "Sage's Mask", "Ring of Regen", "Blight Stone", "Orb of Venom",
     "Orb of Frost", "Orb of Blight", "Orb of Corrosion",
     "Wraith Band", "Bracer", "Null Talisman", "Bottle", "Soul Ring",
-    "Vitality Booster", "Point Booster", "Energy Booster",
-    "Wizard Hat", "Gris-Gris", "Bloodslinger", "Crown", "Diadem",
+    "Vitality Booster", "Wizard Hat", "Gris-Gris", "Bloodslinger", "Crown",
     "Belt of Strength", "Band of Elvenskin", "Robe of the Magi",
-    "Ring of Health", "Ring of Basilius", "Void Stone", "Staff of Wizardry",
-    "Blades of Attack", "Ogre Axe", "Mithril Hammer", "Perseverance",
-    "Gloves of Haste", "Cloak", "Chainmail", "Helm of Iron Will",
-    "Quarterstaff", "Javelin", "Broadsword", "Claymore", "Blade of Alacrity",
-    "Blitz Knuckles", "Morbid Mask", "Voodoo Mask", "Shadow Amulet",
-    "Cornucopia", "Tiara of Selemene", "Buckler", "Headdress", "Oblivion Staff",
+    "Ring of Basilius", "Blades of Attack", "Gloves of Haste", "Cloak",
+    "Chainmail", "Buckler", "Headdress",
 }
 
 DELAYED_SNAPSHOT_ITEMS_EXCLUIDOS = {

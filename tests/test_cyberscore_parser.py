@@ -365,6 +365,34 @@ class TestCyberScoreParser(unittest.TestCase):
             for k in ("gpm", "gold", "lvl", "lh", "dn"):
                 self.assertNotIn(k, h)
 
+    def test_26_towers_state_ignora_bitstrings_vacios_o_truncados(self):
+        t_valid = [{"value_radiant": "11111111111", "value_dire": "11111111111"}]
+        t_empty = [{"value_radiant": "", "value_dire": ""}]
+        t_none = [{"value_radiant": None, "value_dire": None}]
+        t_trunc = [{"value_radiant": "11111", "value_dire": ""}]
+        t_fallen = [{"value_radiant": "11111111111", "value_dire": "11111111110"}]
+        t_all_zero = [{"value_radiant": "00000000000", "value_dire": "00000000000"}]
+
+        self.assertFalse(cyberscore_parser.es_valor_mas_rico(t_valid, t_empty, "towers_state", preferir_nuevo_live=True))
+        self.assertFalse(cyberscore_parser.es_valor_mas_rico(t_valid, t_none, "towers_state", preferir_nuevo_live=True))
+        self.assertFalse(cyberscore_parser.es_valor_mas_rico(t_valid, t_trunc, "barracks_state", preferir_nuevo_live=True))
+        self.assertTrue(cyberscore_parser.es_valor_mas_rico(t_empty, t_valid, "towers_state", preferir_nuevo_live=True))
+        self.assertTrue(cyberscore_parser.es_valor_mas_rico(t_valid, t_fallen, "towers_state", preferir_nuevo_live=True))
+        self.assertTrue(cyberscore_parser.es_valor_mas_rico(t_valid, t_all_zero, "towers_state", preferir_nuevo_live=True))
+
+    def test_27_items_excluye_bracer_null_talisman_y_conserva_ogre_axe_mithril_hammer(self):
+        p_live = {
+            "items": [
+                {"slot": 1, "game_item": {"id": 75, "name": "Wraith Band", "is_neutral": False}},
+                {"slot": 2, "game_item": {"id": 73, "name": "Bracer", "is_neutral": False}},
+                {"slot": 3, "game_item": {"id": 77, "name": "Null Talisman", "is_neutral": False}},
+                {"slot": 4, "game_item": {"id": 21, "name": "Ogre Axe", "is_neutral": False}},
+                {"slot": 5, "game_item": {"id": 8, "name": "Mithril Hammer", "is_neutral": False}},
+            ]
+        }
+        items = cyberscore_parser._extraer_key_items_cyberscore(p_live, patch_sync._PATCH_CACHE_DATA["items_by_id"])
+        self.assertEqual(items, ["Ogre Axe", "Mithril Hammer"])
+
 
 if __name__ == "__main__":
     unittest.main()
