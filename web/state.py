@@ -282,7 +282,7 @@ class AppState:
                 "patch_age_days": patch_info.get("patch_age_days"),
                 "major_patch_age_days": patch_info.get("major_patch_age_days"),
                 "patch_regime": patch_info.get("patch_regime"),
-                "source": patch_info.get("source"),
+                "source": patch_info.get("fuente_deteccion") or patch_info.get("source"),
             },
             "steam": {
                 "activo": bool(config.STEAM_API_KEY),

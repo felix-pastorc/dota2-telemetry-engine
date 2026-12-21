@@ -142,9 +142,20 @@ class TestCyberScoreParser(unittest.TestCase):
         fus = cyberscore_parser._fusionar_picks_cyberscore(base, nuevo, preferir_nuevo_live=True)
         self.assertEqual(len(fus), 1)
         self.assertEqual(fus[0]["hero"]["name"], "Largo")
-        self.assertEqual(fus[0]["networth"], 15110)
+        # B1: nw es volátil; caída real con mismo nivel/KDA sí actualiza
+        self.assertEqual(fus[0]["networth"], 14722)
         self.assertEqual(fus[0]["last_hits"], 95)
         self.assertEqual(len(fus[0]["items"]), 1)
+
+        # Protección contra sobrescribir nw > 0 con 0 sintético
+        nuevo_cero = [{"id": "uid-1", "team": "radiant", "order": 1, "player": {"id": 4694}, "networth": 0, "level": 20, "kills": 1}]
+        fus_cero = cyberscore_parser._fusionar_picks_cyberscore(fus, nuevo_cero, preferir_nuevo_live=True)
+        self.assertEqual(fus_cero[0]["networth"], 14722)
+
+        # Snapshot estrictamente más antiguo (nivel menor) no pisa campos volátiles
+        viejo = [{"id": "uid-1", "team": "radiant", "order": 1, "player": {"id": 4694}, "networth": 9000, "level": 18, "gpm": 310}]
+        fus_viejo = cyberscore_parser._fusionar_picks_cyberscore(fus, viejo, preferir_nuevo_live=True)
+        self.assertEqual(fus_viejo[0]["networth"], 14722)
 
     def test_10_buscar_listas_jugadores_statistics(self):
         _, schema4 = build_10_heroes_193749()
@@ -263,6 +274,96 @@ class TestCyberScoreParser(unittest.TestCase):
         self.assertEqual(len(calls), 1, "Debe cortar al detectar application/octet-stream sin reintentar")
         self.assertTrue(any("respuesta binaria" in m for m in collector.messages))
         self.assertIn("TRANSMISIÓN", js_panel_scripts.SCRIPT_CLICK_PANEL_ESTADISTICAS_CS)
+
+    def test_21_es_valor_mas_rico_listas_misma_longitud(self):
+        t_old = [{"value_radiant": "11111111111", "value_dire": "11111111111"}]
+        t_new = [{"value_radiant": "11111111111", "value_dire": "11111111110"}]
+        self.assertTrue(cyberscore_parser.es_valor_mas_rico(t_old, t_new, "towers_state", preferir_nuevo_live=True))
+        self.assertFalse(cyberscore_parser.es_valor_mas_rico(t_new, t_old, "towers_state", preferir_nuevo_live=True))
+
+        nw_old = [{"timeSeconds": 1800, "networth": 1143}]
+        nw_new = [{"timeSeconds": 1860, "networth": 785}]
+        self.assertTrue(cyberscore_parser.es_valor_mas_rico(nw_old, nw_new, "networth", preferir_nuevo_live=True))
+        self.assertFalse(cyberscore_parser.es_valor_mas_rico(nw_new, nw_old, "networth", preferir_nuevo_live=True))
+
+    def test_22_curva_oro_con_signo_sin_team_y_xp_keys(self):
+        schema3, _ = build_10_heroes_193749()
+        m = build_base_match_dict(schema3, match_id=193749)
+        oro = cyberscore_parser.formatear_ventaja_oro(m, "1WIN Team", "Team Liquid")
+        self.assertEqual(oro["diferencia_exacta_oro"], 4044)
+        self.assertEqual(oro["equipo_con_ventaja"], "1WIN Team")
+        self.assertEqual(oro["checkpoints"], {"5m": 380, "10m": -664, "20m": 342, "30m": 3177})
+        self.assertEqual(oro["peak_radiant"], {"diff": 4044, "time": "39:41"})
+        self.assertEqual(oro["peak_dire"], {"diff": -664, "time": "10:00"})
+
+        oro_vacio = cyberscore_parser.formatear_ventaja_oro({"networth": []}, "Rad", "Dire")
+        self.assertIsNone(oro_vacio["diferencia_exacta_oro"])
+        self.assertIsNone(oro_vacio["equipo_con_ventaja"])
+        self.assertIsNone(oro_vacio["lectura_rapida"])
+        self.assertFalse(oro_vacio["has_curve"])
+
+        for k_xp in ("experience", "exp", "xp_diff"):
+            payload_xp = {
+                "series": [
+                    {"timeSeconds": 300, k_xp: 250},
+                    {"timeSeconds": 600, k_xp: 900},
+                    {"timeSeconds": 900, k_xp: 1400},
+                ]
+            }
+            serie = cyberscore_parser._extraer_serie_grafico_xp_recursivo(payload_xp)
+            self.assertIsNotNone(serie, f"No detectó serie XP con clave {k_xp}")
+            xp_lead = cyberscore_parser.extraer_curva_xp_cyberscore({"__cyberscore_graph_series__": serie}, "Rad", "Dire")
+            self.assertEqual(xp_lead["radiant_diff"], 1400)
+
+    def test_23_sanitizar_ciego_subcadenas_y_no_bloquea_legitimas(self):
+        sucio = {
+            "first_blood": "radiant",
+            "firstBloodWinner": "dire",
+            "implied_prob": 0.55,
+            "devig_method": "power",
+            "moneyline_home": 1.8,
+            "favorite_team": "Rad",
+            "blended_wr": 52.4,
+            "hero_immortal_meta": {"blended_wr": 51.2, "games_7d": 1000},
+        }
+        limpio = cyberscore_parser._sanitizar_sin_cuotas_ni_win_chance(sucio)
+        self.assertEqual(
+            limpio,
+            {"blended_wr": 52.4, "hero_immortal_meta": {"blended_wr": 51.2, "games_7d": 1000}},
+        )
+
+    def test_24_items_menores_sincronizados_conservan_botas_mejoradas(self):
+        p_live = {
+            "items": [
+                {"slot": 1, "game_item": {"id": 50, "name": "Phase Boots", "is_neutral": False}},
+                {"slot": 2, "game_item": {"id": 75, "name": "Wraith Band", "is_neutral": False}},
+                {"slot": 3, "game_item": {"id": 41, "name": "Bottle", "is_neutral": False}},
+                {"slot": 4, "game_item": {"id": 178, "name": "Soul Ring", "is_neutral": False}},
+                {"slot": 5, "game_item": {"id": 569, "name": "Orb of Corrosion", "is_neutral": False}},
+                {"slot": 6, "game_item": {"id": 1849, "name": "Wizard Hat", "is_neutral": False}},
+            ]
+        }
+        extra = {
+            "items": [
+                {"slot": 1, "game_item": {"id": 61, "name": "Vitality Booster", "is_neutral": False}},
+                {"slot": 2, "game_item": {"id": 1942, "name": "Bloodslinger", "is_neutral": False}},
+                {"slot": 3, "game_item": {"id": 116, "name": "Black King Bar", "is_neutral": False}},
+            ]
+        }
+        items = cyberscore_parser._extraer_key_items_cyberscore(p_live, patch_sync._PATCH_CACHE_DATA["items_by_id"])
+        self.assertEqual(items, ["Phase Boots"])
+        items2 = cyberscore_parser._extraer_key_items_cyberscore(extra, patch_sync._PATCH_CACHE_DATA["items_by_id"])
+        self.assertEqual(items2, ["Black King Bar"])
+
+    def test_25_early_game_limpieza_falsos_ceros_1_a_3_min(self):
+        heroes = [
+            {"side": "Radiant", "pos": 1, "hero": f"H{i}", "lvl": 1, "nw": 900, "gpm": 0, "gold": 0, "lh": 0, "dn": 0}
+            for i in range(6)
+        ]
+        limpios = cyberscore_parser.limpiar_falsos_ceros_heroes_live(heroes, reloj_cs=125, fuente_live="cyberscore_live")
+        for h in limpios:
+            for k in ("gpm", "gold", "lvl", "lh", "dn"):
+                self.assertNotIn(k, h)
 
 
 if __name__ == "__main__":

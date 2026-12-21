@@ -11,7 +11,10 @@ _VALORES_UI_ETAPA_TORNEO = {
     "выберите стадию",
 }
 
-_CLAVES_PROHIBIDAS_CIEGO_SUBSTR = ("win_chance", "winchance", "odds", "cuota", "bookmaker")
+_CLAVES_PROHIBIDAS_CIEGO_SUBSTR = (
+    "win_chance", "winchance", "odds", "cuota", "bookmaker",
+    "first_blood", "firstblood", "implied", "devig", "moneyline", "favorite",
+)
 
 
 def _es_valor_etapa_torneo_ui(val):
@@ -96,6 +99,8 @@ def _extraer_serie_grafico_xp_recursivo(raiz):
     mejor_serie = None
     mejor_puntaje = (-1, -1)
 
+    xp_keys = ("xp", "xpm", "experience", "exp", "xp_diff", "exp_diff")
+
     def _recorrer(obj):
         nonlocal mejor_serie, mejor_puntaje
         if isinstance(obj, list):
@@ -107,10 +112,15 @@ def _extraer_serie_grafico_xp_recursivo(raiz):
                         continue
                     t_val = x.get("timeSeconds") if x.get("timeSeconds") is not None else x.get("time")
                     has_t = isinstance(t_val, (int, float)) and not isinstance(t_val, bool)
-                    has_xp = ("xpm" in x) or ("xp" in x)
+                    has_xp = any(k_xp in x for k_xp in xp_keys)
                     if has_t and has_xp:
                         puntos_validos += 1
-                        xp_v = x.get("xp") if x.get("xp") is not None else x.get("xpm")
+                        xp_v = None
+                        for k_xp in xp_keys:
+                            cand_xp = x.get(k_xp)
+                            if cand_xp is not None:
+                                xp_v = cand_xp
+                                break
                         if isinstance(xp_v, (int, float)) and not isinstance(xp_v, bool) and xp_v != 0:
                             puntos_xp_nonzero += 1
                 if puntos_validos >= 2:
@@ -207,6 +217,7 @@ def clasificar_magnitud_ventaja_oro(abs_nw):
 def _analizar_curva_diferencial(serie_raw, nombre_rad, nombre_dire, sufijo_metrica="de oro"):
     """Analiza una serie temporal de ventaja (oro o XP) desde perspectiva Radiant."""
     diff_actual = None
+    last_time_sec = None
     trend_3m = "Sin datos de tendencia"
     trend_5m = "Sin datos de tendencia"
     checkpoints = {}
@@ -235,7 +246,9 @@ def _analizar_curva_diferencial(serie_raw, nombre_rad, nombre_dire, sufijo_metri
                 raw_v = snap.get("value")
                 if raw_v is None and sufijo_metrica == "de oro":
                     raw_v = snap.get("networth")
-                val_raw = int(round(float(raw_v or 0)))
+                if raw_v is None:
+                    continue
+                val_raw = int(round(float(raw_v)))
                 eq_lider = str(snap.get("team") or "").strip().lower()
                 if val_raw < 0:
                     diff_val = val_raw
@@ -244,12 +257,13 @@ def _analizar_curva_diferencial(serie_raw, nombre_rad, nombre_dire, sufijo_metri
                 elif eq_lider == "dire":
                     diff_val = -val_raw
                 else:
-                    diff_val = 0
+                    diff_val = val_raw
             puntos.append((t_sec, diff_val))
 
         if puntos:
             puntos.sort(key=lambda x: x[0])
             t_actual, diff_actual = puntos[-1]
+            last_time_sec = t_actual
 
             def _calcular_tendencia(minutos_ventana):
                 t_obj = t_actual - (minutos_ventana * 60)
@@ -290,13 +304,14 @@ def _analizar_curva_diferencial(serie_raw, nombre_rad, nombre_dire, sufijo_metri
 
             min_t, min_val = min(puntos, key=lambda x: (x[1], x[0]))
             if min_val < 0:
-                peak_dire = {"diff": abs(min_val), "time": _formatear_segundos_mmss(min_t)}
+                peak_dire = {"diff": min_val, "time": _formatear_segundos_mmss(min_t)}
 
     elif isinstance(serie_raw, (int, float)) and not isinstance(serie_raw, bool) and serie_raw != 0:
         diff_actual = int(round(serie_raw))
 
     return {
         "diff_actual": diff_actual,
+        "last_time_sec": last_time_sec,
         "trend_3m": trend_3m,
         "trend_5m": trend_5m,
         "checkpoints": checkpoints,
@@ -310,7 +325,23 @@ def formatear_ventaja_oro(match, nombre_rad, nombre_dire):
     nw_diff = curva["diff_actual"]
     tendencia_str = curva["trend_3m"]
 
-    if nw_diff is not None and nw_diff != 0:
+    if nw_diff is None:
+        return {
+            "diferencia_exacta_oro": None,
+            "equipo_con_ventaja": None,
+            "lectura_rapida": None,
+            "magnitud_ventaja": None,
+            "tendencia_ultimos_3_min": tendencia_str,
+            "trend_3m": tendencia_str,
+            "trend_5m": curva["trend_5m"],
+            "checkpoints": curva["checkpoints"],
+            "peak_radiant": curva["peak_radiant"],
+            "peak_dire": curva["peak_dire"],
+            "last_time_sec": None,
+            "has_curve": False,
+        }
+
+    if nw_diff != 0:
         abs_nw = abs(nw_diff)
         equipo_ventaja = nombre_rad if nw_diff > 0 else nombre_dire
         return {
@@ -324,11 +355,13 @@ def formatear_ventaja_oro(match, nombre_rad, nombre_dire):
             "checkpoints": curva["checkpoints"],
             "peak_radiant": curva["peak_radiant"],
             "peak_dire": curva["peak_dire"],
+            "last_time_sec": curva["last_time_sec"],
+            "has_curve": True,
         }
 
     return {
         "diferencia_exacta_oro": 0,
-        "equipo_con_ventaja": "Empate / Sin ventaja registrada",
+        "equipo_con_ventaja": "Empate",
         "lectura_rapida": "Empate de oro (0)",
         "magnitud_ventaja": "Neutral",
         "tendencia_ultimos_3_min": tendencia_str,
@@ -337,6 +370,8 @@ def formatear_ventaja_oro(match, nombre_rad, nombre_dire):
         "checkpoints": curva["checkpoints"],
         "peak_radiant": curva["peak_radiant"],
         "peak_dire": curva["peak_dire"],
+        "last_time_sec": curva["last_time_sec"],
+        "has_curve": True,
     }
 
 
@@ -368,7 +403,7 @@ def _normalizar_serie_xp_grafico(serie_raw):
             diff_xp = int(round(float(snap.get("radiant") or 0) - float(snap.get("dire") or 0)))
         else:
             val_raw = None
-            for k_val in ("xp", "xpm", "value"):
+            for k_val in ("xp", "xpm", "experience", "exp", "xp_diff", "exp_diff", "value"):
                 v_cand = snap.get(k_val)
                 if isinstance(v_cand, (int, float)) and not isinstance(v_cand, bool):
                     val_raw = float(v_cand)

@@ -94,6 +94,10 @@ class TestWebApi(unittest.TestCase):
         self.assertFalse(data["watcher"]["activo"])
         self.assertFalse(data["extraccion"]["en_curso"])
 
+        self.app.state.app_state.set_meta({}, {}, {"patch": "7.42a", "fuente_deteccion": "Valve Datafeed"})
+        st_patch = self.client.get("/api/status").json()["parche"]
+        self.assertEqual(st_patch["source"], "Valve Datafeed")
+
     def test_02_async_extract_current_blind_and_market_isolation(self):
         mock_match = _build_mock_match_with_odds()
         p1, p2, p3 = self._mock_meta_y_parche()
@@ -252,6 +256,16 @@ class TestWebApi(unittest.TestCase):
         diffs = MatchWatcher._calcular_diffs(prev_payload, curr_payload)
         kinds = {d["kind"] for d in diffs}
         self.assertTrue({"mode", "kills", "gold", "structures", "roshan", "item", "buyback"}.issubset(kinds), kinds)
+
+        rosh_cs_curr = copy.deepcopy(curr_payload)
+        rosh_cs_curr["live_state"]["objectives"]["roshan"] = {
+            "roshan_status": "respawning",
+            "roshan_state_end_seconds": 259,
+            "timer_remaining_sec": 259,
+        }
+        diffs_cs = MatchWatcher._calcular_diffs(prev_payload, rosh_cs_curr)
+        rosh_diff_cs = next(d for d in diffs_cs if d["kind"] == "roshan")
+        self.assertIn("259s", rosh_diff_cs["summary"])
 
         state = AppState()
         watcher = MatchWatcher(state)

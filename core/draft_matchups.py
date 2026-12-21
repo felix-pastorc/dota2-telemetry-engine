@@ -199,12 +199,13 @@ def _es_entrada_stratz_valida(entrada):
 
 def construir_draft_matchups_stratz(heroes_rad_info, heroes_dire_info, timeout_seg=10, log_cb=None):
     """
-    Consulta Stratz GraphQL (DIVINE_IMMORTAL) para los 5 héroes de Radiant y 5 de Dire,
-    filtrando únicamente counters relevantes (`abs(synergy) >= 2.0`) y sinergias del mismo
-    equipo (`synergy >= 2.0`). Devuelve None ante fallo o ausencia de STRATZ_API_KEY.
+    Consulta Stratz GraphQL (DIVINE_IMMORTAL) con reintentos 429/5xx (reutilizando
+    `consultar_lote_stratz_matchups`) y respaldo en OpenDota (`/api/heroes/{id}/matchups`)
+    para los héroes faltantes o cuando falta `STRATZ_API_KEY`.
+    Filtra counters relevantes (`abs(synergy) >= 2.0`) y sinergias del mismo equipo (`synergy >= 2.0`),
+    respetando `config.MIN_MUESTRA_MATCHUP`.
     """
-    if not config.STRATZ_API_KEY:
-        return None
+    _ = timeout_seg
 
     def _limpiar_lista_heroes(lista):
         vistos = set()
@@ -226,6 +227,18 @@ def construir_draft_matchups_stratz(heroes_rad_info, heroes_dire_info, timeout_s
     if not rad_validos or not dire_validos:
         return None
 
+    wr_base_by_hid = {}
+    for h in list(heroes_rad_info or []) + list(heroes_dire_info or []):
+        if not isinstance(h, dict):
+            continue
+        try:
+            hid_int = int(h.get("hero_id"))
+        except (TypeError, ValueError):
+            continue
+        if hid_int > 0:
+            wr_b = float(h.get("wr_base_immortal") or 0.0)
+            wr_base_by_hid[hid_int] = wr_b if wr_b > 0 else 50.0
+
     todos_ids = sorted({hid for hid, _ in (rad_validos + dire_validos)})
     ahora = time.time()
     mapa_stratz = {}
@@ -237,63 +250,117 @@ def construir_draft_matchups_stratz(heroes_rad_info, heroes_dire_info, timeout_s
             and isinstance(entrada_cache.get("vs"), dict)
             and isinstance(entrada_cache.get("with"), dict)
         ):
-            if any(isinstance(v, dict) and v.get("origen") == "stratz" and "synergy" in v for v in list(entrada_cache["vs"].values()) + list(entrada_cache["with"].values())):
+            tiene_stratz = any(
+                isinstance(v, dict) and v.get("origen") == "stratz" and "synergy" in v
+                for v in list(entrada_cache["vs"].values()) + list(entrada_cache["with"].values())
+            )
+            tiene_od = (not config.STRATZ_API_KEY) and any(
+                isinstance(v, dict) and v.get("origen") == "opendota"
+                for v in entrada_cache["vs"].values()
+            )
+            if tiene_stratz or tiene_od:
                 mapa_stratz[hid] = {
                     "vs": {k: dict(v) for k, v in entrada_cache["vs"].items()},
                     "with": {k: dict(v) for k, v in entrada_cache["with"].items()},
                 }
 
     faltantes = [hid for hid in todos_ids if hid not in mapa_stratz]
-    if faltantes:
-        bloques_alias = [
-            f"h_{hid}: matchUp(heroId: {hid}, bracketBasicIds: [DIVINE_IMMORTAL], take: 150) {{ vs {{ heroId2 matchCount winCount synergy }} with {{ heroId2 matchCount winCount synergy }} }}"
-            for hid in faltantes
-        ]
-        query = "query GetDraftMatchupsCompact {\n  heroStats {\n    " + "\n    ".join(bloques_alias) + "\n  }\n}"
-        try:
-            response = requests.post(config.STRATZ_URL, json={"query": query}, headers=_headers_stratz(), timeout=timeout_seg)
-            if response.status_code != 200:
-                emit_log(f"   ⚠️ draft_matchups_stratz HTTP {response.status_code}; devolviendo null.", log_cb=log_cb, level="warning")
-                return None
-            res_json = response.json()
-            if not isinstance(res_json, dict) or res_json.get("errors"):
-                err_txt = (res_json.get("errors") or [{}])[0].get("message") if isinstance(res_json, dict) else "JSON inválido"
-                emit_log(f"   ⚠️ draft_matchups_stratz GraphQL error ({err_txt}); devolviendo null.", log_cb=log_cb, level="warning")
-                return None
-            datos_nuevos, _ = _parsear_respuesta_stratz_matchup((res_json.get("data") or {}).get("heroStats") or {}, faltantes)
-            if not datos_nuevos:
-                emit_log("   ⚠️ draft_matchups_stratz sin datos de héroes en Stratz; devolviendo null.", log_cb=log_cb, level="warning")
-                return None
-            ts_now = time.time()
-            for hid_nuevo, bloque_m in datos_nuevos.items():
-                if bloque_m.get("vs") or bloque_m.get("with"):
-                    _CACHE_MATCHUPS_STRATZ[hid_nuevo] = {
-                        "ts": ts_now,
-                        "vs": {k: dict(v) for k, v in (bloque_m.get("vs") or {}).items()},
-                        "with": {k: dict(v) for k, v in (bloque_m.get("with") or {}).items()},
-                    }
-                    mapa_stratz[hid_nuevo] = bloque_m
-        except Exception as e:
-            emit_log(f"   ⚠️ draft_matchups_stratz fallo/timeout ({e}); devolviendo null.", log_cb=log_cb, level="warning")
-            return None
+    if faltantes and config.STRATZ_API_KEY:
+        datos_nuevos_stratz = {}
+        exito, datos_lote, _, resp_vacia = consultar_lote_stratz_matchups(faltantes, 150, log_cb=log_cb)
+        if exito:
+            datos_nuevos_stratz.update(datos_lote)
+        elif not resp_vacia:
+            emit_log("   🔄 draft_matchups_stratz: probando fallback sin parámetro take...", log_cb=log_cb)
+            exito_sin, datos_sin, prom_sin, _ = consultar_lote_stratz_matchups(faltantes, None, log_cb=log_cb)
+            if exito_sin and prom_sin >= 30.0:
+                datos_nuevos_stratz.update(datos_sin)
+            else:
+                emit_log("   🔄 draft_matchups_stratz: dividiendo consulta en sub-lotes de 2 héroes...", log_cb=log_cb)
+                for i in range(0, len(faltantes), 2):
+                    sub_ids = faltantes[i:i + 2]
+                    obtenido = False
+                    for take_cand in (150, 100, 50):
+                        exito_sub, datos_sub, _, vacia_sub = consultar_lote_stratz_matchups(sub_ids, take_cand, log_cb=log_cb)
+                        if exito_sub:
+                            datos_nuevos_stratz.update(datos_sub)
+                            obtenido = True
+                            break
+                        if vacia_sub:
+                            break
+                    if not obtenido and exito_sin:
+                        for hid in sub_ids:
+                            if hid in datos_sin:
+                                datos_nuevos_stratz[hid] = datos_sin[hid]
 
-    min_muestra = max(int(config.MIN_MUESTRA_MATCHUP or 0), 200)
+        ts_now = time.time()
+        for hid_nuevo, bloque_m in datos_nuevos_stratz.items():
+            if bloque_m.get("vs") or bloque_m.get("with"):
+                _CACHE_MATCHUPS_STRATZ[hid_nuevo] = {
+                    "ts": ts_now,
+                    "vs": {k: dict(v) for k, v in (bloque_m.get("vs") or {}).items()},
+                    "with": {k: dict(v) for k, v in (bloque_m.get("with") or {}).items()},
+                }
+                mapa_stratz[hid_nuevo] = bloque_m
+
+    ids_aun_faltantes = [hid for hid in todos_ids if hid not in mapa_stratz]
+    if ids_aun_faltantes:
+        datos_od = _obtener_matchups_fallback_opendota(ids_aun_faltantes, log_cb=log_cb)
+        ts_od = time.time()
+        for hid_od, bloque_od in datos_od.items():
+            if bloque_od.get("vs"):
+                _CACHE_MATCHUPS_STRATZ[hid_od] = {
+                    "ts": ts_od,
+                    "vs": {k: dict(v) for k, v in bloque_od["vs"].items()},
+                    "with": {},
+                }
+                mapa_stratz[hid_od] = bloque_od
+
+    if not mapa_stratz:
+        emit_log("   ⚠️ draft_matchups_stratz sin datos de Stratz ni OpenDota; devolviendo null.", log_cb=log_cb, level="warning")
+        return None
+
+    def _eval_matchup_entry(entrada, hid_self):
+        if _es_entrada_stratz_valida(entrada):
+            mc_v = int(entrada["matchCount"])
+            wr_v = float(entrada["winCount"]) / mc_v
+            return float(entrada["synergy"]), wr_v, mc_v, "stratz"
+        if isinstance(entrada, dict) and entrada.get("origen") == "opendota":
+            mc_v = int(entrada.get("matchCount") or 0)
+            if mc_v > 0:
+                wr_pct = float(entrada.get("wr_matchup") if entrada.get("wr_matchup") is not None else (float(entrada.get("winCount") or 0) / mc_v * 100.0))
+                syn_od = wr_pct - wr_base_by_hid.get(hid_self, 50.0)
+                return syn_od, wr_pct / 100.0, mc_v, "opendota"
+        return None
+
+    min_muestra = max(1, int(config.MIN_MUESTRA_MATCHUP or 120))
+    usados_stratz = False
+    usados_opendota = False
     notable_counters_vs = []
     for id_r, nom_r in rad_validos:
         vs_r = (mapa_stratz.get(id_r) or {}).get("vs") or {}
         for id_d, nom_d in dire_validos:
             d_rd, d_dr = vs_r.get(id_d), ((mapa_stratz.get(id_d) or {}).get("vs") or {}).get(id_r)
-            rd_ok, dr_ok = _es_entrada_stratz_valida(d_rd), _es_entrada_stratz_valida(d_dr)
-            if not rd_ok and not dr_ok:
+            ev_rd = _eval_matchup_entry(d_rd, id_r)
+            ev_dr = _eval_matchup_entry(d_dr, id_d)
+            if ev_rd is None and ev_dr is None:
                 continue
-            if rd_ok and dr_ok:
-                syn_rad = round((float(d_rd["synergy"]) - float(d_dr["synergy"])) / 2.0, 2)
-                wr_rad = round(((d_rd["winCount"] / d_rd["matchCount"]) + (1.0 - d_dr["winCount"] / d_dr["matchCount"])) * 50.0, 1)
-                mc = max(int(d_rd["matchCount"]), int(d_dr["matchCount"]))
-            elif rd_ok:
-                syn_rad, wr_rad, mc = round(float(d_rd["synergy"]), 2), round((d_rd["winCount"] / d_rd["matchCount"]) * 100.0, 1), int(d_rd["matchCount"])
+            if ev_rd is not None and ev_dr is not None:
+                syn_rad = round((ev_rd[0] - ev_dr[0]) / 2.0, 2)
+                wr_rad = round((ev_rd[1] + (1.0 - ev_dr[1])) * 50.0, 1)
+                mc = max(ev_rd[2], ev_dr[2])
+                origs = {ev_rd[3], ev_dr[3]}
+            elif ev_rd is not None:
+                syn_rad, wr_rad, mc = round(ev_rd[0], 2), round(ev_rd[1] * 100.0, 1), ev_rd[2]
+                origs = {ev_rd[3]}
             else:
-                syn_rad, wr_rad, mc = round(-float(d_dr["synergy"]), 2), round((1.0 - d_dr["winCount"] / d_dr["matchCount"]) * 100.0, 1), int(d_dr["matchCount"])
+                syn_rad, wr_rad, mc = round(-ev_dr[0], 2), round((1.0 - ev_dr[1]) * 100.0, 1), ev_dr[2]
+                origs = {ev_dr[3]}
+
+            if "stratz" in origs:
+                usados_stratz = True
+            if "opendota" in origs:
+                usados_opendota = True
 
             if mc >= min_muestra and abs(syn_rad) >= 2.0:
                 if syn_rad > 0:
@@ -350,9 +417,26 @@ def construir_draft_matchups_stratz(heroes_rad_info, heroes_dire_info, timeout_s
         }
         for c in notable_counters_vs
     ]
+    if not usados_stratz and not usados_opendota:
+        for b_m in mapa_stratz.values():
+            for v_m in (b_m.get("vs") or {}).values():
+                if isinstance(v_m, dict):
+                    if v_m.get("origen") == "stratz":
+                        usados_stratz = True
+                    elif v_m.get("origen") == "opendota":
+                        usados_opendota = True
+    if usados_stratz and usados_opendota:
+        source_tag = "stratz_divine_immortal_plus_opendota_fallback"
+        caveat_txt = "DIVINE_IMMORTAL pubs (Stratz) + respaldo OpenDota en héroes faltantes; sin filtro de rol (ponderar bajo en flex picks)"
+    elif usados_opendota:
+        source_tag = "opendota_fallback"
+        caveat_txt = "Respaldo OpenDota /heroes/{id}/matchups (solo cruces vs, sin filtro de rol; sinergia aproximada sobre WR base)"
+    else:
+        source_tag = "stratz_divine_immortal"
+        caveat_txt = "DIVINE_IMMORTAL pubs sin filtro de rol; synergy = ventaja relativa sobre WR base pub (ponderar bajo en flex picks)"
     return {
-        "source": "stratz_divine_immortal",
-        "caveat": "DIVINE_IMMORTAL pubs sin filtro de rol; synergy = ventaja relativa sobre WR base pub (ponderar bajo en flex picks)",
+        "source": source_tag,
+        "caveat": caveat_txt,
         "notable_counters_vs": counters_filtrados,
         "all_counters_vs": all_counters_compact,
         "notable_synergies_with": notable_synergies_with[:4],

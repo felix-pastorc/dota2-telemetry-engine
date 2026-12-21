@@ -56,9 +56,9 @@
 
     const picks = Number(h.picks ?? 0);
     const bans = Number(h.bans ?? 0);
-    const rankPicks = Number(h.ranking_picks ?? 999);
-    const rankDisp = Number(h.ranking_disputa ?? 999);
-    const ebWr = Number.isFinite(Number(h.eb_wr)) ? Number(h.eb_wr) : null;
+    const rankPicks = h.ranking_picks != null ? Number(h.ranking_picks) : 999;
+    const rankDisp = h.ranking_disputa != null ? Number(h.ranking_disputa) : 999;
+    const ebWr = (h.eb_wr != null && Number.isFinite(Number(h.eb_wr))) ? Number(h.eb_wr) : null;
     const rawRel = String(h.reliability || "").toUpperCase();
     const reliability = rawRel || (picks < 8 ? "NO_FIABLE" : (picks < 20 ? "BAJA" : (picks < 50 ? "MODERADA" : "SOLIDA")));
 
@@ -578,7 +578,7 @@
             <span>Mapa ${esc(m.numero_mapa ?? "?")}</span>
             <span class="pill pill-muted">${esc(m.estado || "—")}</span>
           </div>
-          <div class="map-row-meta">${esc(m.radiant_en_mapa || "Rad")} vs ${esc(m.dire_en_mapa || "Dire")} (${esc(m.marcador_kills || "0 - 0")})</div>
+          <div class="map-row-meta">${esc(m.radiant_en_mapa || "Rad")} vs ${esc(m.dire_en_mapa || "Dire")}${m.marcador_kills ? ` (${esc(m.marcador_kills)})` : ""}</div>
           <div class="map-row-meta">Ganador: <strong style="color:var(--text)">${esc(m.ganador_mapa || "Pendiente")}</strong>${m.duracion ? ` · ${esc(m.duracion)}` : ""}</div>
           ${dr}${dd}
         </div>`;
@@ -804,7 +804,7 @@
     }
 
     const nowSec = parseGameTimeSec(liveState.game_time);
-    const nowDiff = Number(g.radiant_diff);
+    const nowDiff = g.radiant_diff != null ? Number(g.radiant_diff) : NaN;
     if (nowSec != null && nowSec >= 0 && Number.isFinite(nowDiff) && !pointMap.has(nowSec)) {
       pointMap.set(nowSec, { sec: nowSec, label: fmtSecToClock(nowSec), val: Math.round(nowDiff), kind: "now" });
     }
@@ -1146,8 +1146,9 @@
     const g = ls.gold_lead || {};
     const xp = ls.xp_lead || null;
     const rosh = ls.objectives?.roshan || {};
+    const roshTimer = rosh.timer_remaining_sec ?? rosh.respawn_timer_sec ?? rosh.roshan_state_end_seconds;
     const roshTxt = rosh.roshan_status
-      ? `${rosh.roshan_status}${rosh.respawn_timer_sec ? ` (${rosh.respawn_timer_sec}s)` : ""}`
+      ? `${rosh.roshan_status}${roshTimer ? ` (${roshTimer}s)` : ""}`
       : "—";
 
     const formatPeak = (peakObj, label) => {
@@ -1183,7 +1184,7 @@
       },
       {
         lbl: "Gold lead",
-        val: g.radiant_diff != null ? `${formatSignedK(g.radiant_diff)} (${g.leader || "—"})` : (stripDisplayEmojis(g.summary) || "0"),
+        val: g.radiant_diff != null ? `${formatSignedK(g.radiant_diff)} (${g.leader || "—"})` : (stripDisplayEmojis(g.summary) || "—"),
         cls: goldValCls,
         sub: goldSub,
       },

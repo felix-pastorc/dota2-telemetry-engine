@@ -7,20 +7,21 @@ from core.cyberscore_telemetry import (
     _sanitizar_sin_cuotas_ni_win_chance,
     es_diccionario_traduccion_ui,
 )
-from core.stats import normalizar_texto
+from core.stats import _parsear_tiempo_mmss_o_seg, normalizar_texto
 
 _CAMPOS_NUMERICOS_MONOTONICOS = {
     "game_time", "score_team_radiant", "score_team_dire",
     "level", "lvl", "kills", "deaths", "death", "assists",
     "last_hits", "lh", "denies", "dn", "xp",
-    "net_worth", "networth", "nw",
 }
 
 _CAMPOS_LIVE_VOLATILES = {
     "gold", "gpm", "gold_per_min", "xpm", "xp_per_min",
+    "net_worth", "networth", "nw",
     "buyback_cost", "buyback_cooldown",
     "respawn_seconds", "respawn_sec", "respawn_timer",
     "roshan_state_end_seconds", "roshan_state", "roshan_phase",
+    "towers_state", "barracks_state",
     "alive", "items",
 }
 
@@ -62,7 +63,7 @@ def es_valor_mas_rico(actual, nuevo, clave="", preferir_nuevo_live=False):
         if clave in _CAMPOS_NUMERICOS_MONOTONICOS:
             return (num_new > num_act) or (num_act == 0 and num_new != 0)
         if preferir_nuevo_live and clave in _CAMPOS_LIVE_VOLATILES:
-            if clave in ("gpm", "gold_per_min", "xpm", "xp_per_min"):
+            if clave in ("gpm", "gold_per_min", "xpm", "xp_per_min", "net_worth", "networth", "nw"):
                 return num_new > 0 and num_new != num_act
             return num_new != num_act
         if num_act == 0 and num_new != 0:
@@ -76,7 +77,30 @@ def es_valor_mas_rico(actual, nuevo, clave="", preferir_nuevo_live=False):
     if isinstance(actual, list) and isinstance(nuevo, list):
         if len(nuevo) > len(actual):
             return True
-        if len(nuevo) == len(actual) and len(nuevo) > 0 and isinstance(nuevo[0], dict) and isinstance(actual[0], dict):
+        if len(nuevo) == len(actual) and len(nuevo) > 0 and isinstance(nuevo[-1], dict) and isinstance(actual[-1], dict):
+            if clave in ("towers_state", "barracks_state"):
+                def _contar_unos(elem):
+                    return (str(elem.get("value_radiant") or "") + str(elem.get("value_dire") or "")).count("1")
+                ones_new = _contar_unos(nuevo[-1])
+                ones_act = _contar_unos(actual[-1])
+                if ones_new < ones_act:
+                    return True
+                if ones_new > ones_act:
+                    return False
+                return bool(preferir_nuevo_live and nuevo != actual)
+            if clave in ("networth", "experience", "xp", "exp", "xp_graph", "experience_graph"):
+                def _ts_ultimo(elem):
+                    t_r = elem.get("timeSeconds") if elem.get("timeSeconds") is not None else elem.get("time")
+                    return _parsear_tiempo_mmss_o_seg(t_r)
+                t_new = _ts_ultimo(nuevo[-1])
+                t_act = _ts_ultimo(actual[-1])
+                if t_new is not None and t_act is not None:
+                    if t_new > t_act:
+                        return True
+                    if t_new < t_act:
+                        return False
+                    return bool(preferir_nuevo_live and nuevo != actual)
+                return bool(preferir_nuevo_live and nuevo != actual)
             return len(json.dumps(nuevo, default=str)) > len(json.dumps(actual, default=str))
     if isinstance(actual, dict) and isinstance(nuevo, dict):
         return len(json.dumps(nuevo, default=str)) > len(json.dumps(actual, default=str))
@@ -138,22 +162,20 @@ def _fusionar_picks_cyberscore(picks_actual, picks_nuevo, preferir_nuevo_live=Fa
 
     def _progreso_monotonico_pick(pk):
         if not isinstance(pk, dict):
-            return (0, 0, 0.0)
+            return (0, 0)
         bloques = [pk]
         for sub_k in ("live", "live_stats", "player_stats"):
             if isinstance(pk.get(sub_k), dict):
                 bloques.append(pk[sub_k])
-        max_lvl, max_kda, max_nw = 0, 0, 0.0
+        max_lvl, max_kda = 0, 0
         for b in bloques:
             lvl_v = int(_a_numero_si_valido(b.get("level") if b.get("level") is not None else b.get("lvl")) or 0)
             k_v = int(_a_numero_si_valido(b.get("kills")) or 0)
             d_v = int(_a_numero_si_valido(b.get("deaths") if b.get("deaths") is not None else b.get("death")) or 0)
             a_v = int(_a_numero_si_valido(b.get("assists")) or 0)
-            nw_v = float(_a_numero_si_valido(b.get("net_worth") if b.get("net_worth") is not None else (b.get("networth") if b.get("networth") is not None else b.get("nw"))) or 0.0)
             max_lvl = max(max_lvl, lvl_v)
             max_kda = max(max_kda, k_v + d_v + a_v)
-            max_nw = max(max_nw, nw_v)
-        return (max_lvl, max_kda, max_nw)
+        return (max_lvl, max_kda)
 
     def _fusionar_un_pick(base_pk, extra_pk):
         res = dict(base_pk)
@@ -162,7 +184,10 @@ def _fusionar_picks_cyberscore(picks_actual, picks_nuevo, preferir_nuevo_live=Fa
 
         prog_base = _progreso_monotonico_pick(res)
         prog_extra = _progreso_monotonico_pick(extra_san)
-        extra_es_mas_antiguo = (prog_base[2] > 0.0 and prog_extra[2] > 0.0 and prog_extra < prog_base)
+        extra_es_mas_antiguo = (
+            prog_extra[0] > 0 and prog_base[0] > 0
+            and (prog_extra[0] < prog_base[0] or (prog_extra[0] == prog_base[0] and prog_extra[1] < prog_base[1]))
+        )
         preferir_volatiles_extra = bool(usar_live and not extra_es_mas_antiguo)
 
         for sub_dict_k in ("player", "hero", "live", "live_stats", "player_stats"):

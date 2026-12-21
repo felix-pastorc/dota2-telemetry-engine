@@ -1,4 +1,5 @@
 import statistics
+import time
 import requests
 
 import config
@@ -176,99 +177,173 @@ def _extraer_ventana_reciente_winday(stats_day, ts_lanzamiento_parche=None):
 
 def obtener_meta_ranked_immortal(estado_patch=None, log_cb=None):
     global _ULTIMAS_VERSIONES_STRATZ
-    emit_log("📡 [1/2] Consultando Meta Ranked IMMORTAL 24h + 7d (Stratz GraphQL)...", log_cb=log_cb)
+    usar_immortal = bool(config.CONSULTAR_META_IMMORTAL_STRATZ)
+    if usar_immortal:
+        emit_log("📡 [1/2] Consultando Meta Ranked IMMORTAL 24h + 7d (Stratz GraphQL)...", log_cb=log_cb)
+    else:
+        emit_log("📡 [1/2] Consultando constantes de héroes/parches (Stratz GraphQL; pubs Immortal desactivadas)...", log_cb=log_cb)
     if not config.STRATZ_API_KEY:
         emit_log(
-            "   ⚠️ STRATZ_API_KEY no configurada en .env. Usando fallbacks Valve/OpenDota.",
+            "   ⚠️ STRATZ_API_KEY no configurada en .env. Sin meta pública Immortal de Stratz (usando fallbacks Valve/OpenDota).",
             log_cb=log_cb,
             level="warning",
         )
         patch_sync._ULTIMO_ESTADO_PARCHE = estado_patch or patch_sync.sincronizar_parche_valve(log_cb=log_cb)
         return {}
 
+    query_stratz = config.QUERY_STRATZ_IMMORTAL if usar_immortal else config.QUERY_STRATZ_CONSTANTS_ONLY
+    data = None
+    for intento in range(2):
+        try:
+            response = requests.post(
+                config.STRATZ_URL,
+                json={"query": query_stratz},
+                headers=_headers_stratz(),
+                timeout=20,
+            )
+            if response.status_code == 429 or response.status_code >= 500:
+                detalle_err = response.text[:220].replace("\n", " ")
+                emit_log(
+                    f"   ⚠️ STRATZ Meta HTTP {response.status_code}: {detalle_err}",
+                    log_cb=log_cb,
+                    level="warning",
+                )
+                if intento == 0:
+                    emit_log("   ⏳ Esperando 2.0s antes de reintentar STRATZ Meta...", log_cb=log_cb)
+                    time.sleep(2.0)
+                    continue
+                patch_sync._ULTIMO_ESTADO_PARCHE = estado_patch or patch_sync.sincronizar_parche_valve(log_cb=log_cb)
+                return {}
+
+            if response.status_code != 200:
+                detalle_err = response.text[:220].replace("\n", " ")
+                emit_log(
+                    f"   ⚠️ STRATZ Meta rechazado HTTP {response.status_code}: {detalle_err}",
+                    log_cb=log_cb,
+                    level="warning",
+                )
+                patch_sync._ULTIMO_ESTADO_PARCHE = estado_patch or patch_sync.sincronizar_parche_valve(log_cb=log_cb)
+                return {}
+
+            res_json = response.json()
+            if not isinstance(res_json, dict) or res_json.get("errors"):
+                err_msg = (res_json.get("errors") or [{}])[0].get("message") if isinstance(res_json, dict) else "JSON inválido"
+                emit_log(f"   ⚠️ Error GraphQL STRATZ Meta: {err_msg}", log_cb=log_cb, level="warning")
+                patch_sync._ULTIMO_ESTADO_PARCHE = estado_patch or patch_sync.sincronizar_parche_valve(log_cb=log_cb)
+                return {}
+
+            data = res_json.get("data") or {}
+            break
+        except Exception as e:
+            emit_log(f"   ⚠️ Error de red STRATZ Meta (intento {intento + 1}/2): {e}", log_cb=log_cb, level="warning")
+            if intento == 0:
+                time.sleep(2.0)
+                continue
+            emit_log(f"   ❌ Error STRATZ Meta: {e}", log_cb=log_cb, level="error")
+            patch_sync._ULTIMO_ESTADO_PARCHE = estado_patch or patch_sync.sincronizar_parche_valve(log_cb=log_cb)
+            return {}
+
+    if not isinstance(data, dict):
+        patch_sync._ULTIMO_ESTADO_PARCHE = estado_patch or patch_sync.sincronizar_parche_valve(log_cb=log_cb)
+        return {}
+
     try:
-        query_stratz = config.QUERY_STRATZ_IMMORTAL if config.CONSULTAR_MATCHUPS_PUBS_STRATZ else config.QUERY_STRATZ_CONSTANTS_ONLY
-        response = requests.post(
-            config.STRATZ_URL,
-            json={"query": query_stratz},
-            headers=_headers_stratz(),
-            timeout=15,
+        constants = data.get("constants") or {}
+        game_versions = constants.get("gameVersions") or []
+        _ULTIMAS_VERSIONES_STRATZ = game_versions
+
+        for ab in (constants.get("abilities") or []):
+            if isinstance(ab, dict) and ab.get("id") is not None:
+                lang = ab.get("language") if isinstance(ab.get("language"), dict) else {}
+                disp = str(lang.get("displayName") or ab.get("name") or "").strip()
+                if disp:
+                    patch_sync._ABILITIES_BY_ID[int(ab["id"])] = disp
+
+        if estado_patch is None:
+            estado_patch = patch_sync.sincronizar_parche_valve(game_versions_stratz=game_versions, log_cb=log_cb)
+        patch_sync._ULTIMO_ESTADO_PARCHE = estado_patch
+
+        dias_ciclo_mayor = int(estado_patch.get("major_patch_age_days", 15))
+        ts_ciclo_mayor = estado_patch.get("major_patch_timestamp") or estado_patch.get("patch_timestamp")
+
+        emit_log(
+            f"   🧩 Parche activo: {estado_patch.get('patch', '?')} (Mayor: {estado_patch.get('major_patch', '?')} | "
+            f"Edad parche: {estado_patch.get('patch_age_days', '?')}d | Ciclo mayor: {dias_ciclo_mayor}d | "
+            f"Régimen: {estado_patch.get('patch_regime', '?')} | Fuente: {estado_patch.get('fuente_deteccion') or estado_patch.get('source') or '?'})",
+            log_cb=log_cb,
         )
-        if response.status_code == 200:
-            data = response.json().get("data") or {}
-            constants = data.get("constants") or {}
-            game_versions = constants.get("gameVersions") or []
-            _ULTIMAS_VERSIONES_STRATZ = game_versions
 
-            for ab in (constants.get("abilities") or []):
-                if isinstance(ab, dict) and ab.get("id") is not None:
-                    lang = ab.get("language") if isinstance(ab.get("language"), dict) else {}
-                    disp = str(lang.get("displayName") or ab.get("name") or "").strip()
-                    if disp:
-                        patch_sync._ABILITIES_BY_ID[int(ab["id"])] = disp
-
-            if estado_patch is None:
-                estado_patch = patch_sync.sincronizar_parche_valve(game_versions_stratz=game_versions, log_cb=log_cb)
-            patch_sync._ULTIMO_ESTADO_PARCHE = estado_patch
-
-            dias_ciclo_mayor = int(estado_patch.get("major_patch_age_days", 15))
-            ts_ciclo_mayor = estado_patch.get("major_patch_timestamp") or estado_patch.get("patch_timestamp")
-
-            emit_log(
-                f"   🧩 Parche activo: {estado_patch['patch']} (Mayor: {estado_patch['major_patch']} | "
-                f"Edad parche: {estado_patch['patch_age_days']}d | Ciclo mayor: {dias_ciclo_mayor}d | "
-                f"Régimen: {estado_patch['patch_regime']} | Fuente: {estado_patch['fuente_deteccion']})",
-                log_cb=log_cb,
-            )
-
-            mapa_heroes = {h["id"]: h["displayName"] for h in (constants.get("heroes") or []) if isinstance(h, dict)}
-            hero_stats = data.get("heroStats") or {}
-            mapa_day, modo_winday = _extraer_ventana_reciente_winday(
-                hero_stats.get("winDay") or [],
-                ts_ciclo_mayor,
-            )
-            mapa_week = _extraer_bucket_mas_reciente(hero_stats.get("winWeek") or [], "week")
+        mapa_heroes = {h["id"]: h["displayName"] for h in (constants.get("heroes") or []) if isinstance(h, dict)}
+        hero_stats = data.get("heroStats") or {}
+        mapa_day, modo_winday = _extraer_ventana_reciente_winday(
+            hero_stats.get("winDay") or [],
+            ts_ciclo_mayor,
+        )
+        mapa_week = _extraer_bucket_mas_reciente(hero_stats.get("winWeek") or [], "week")
+        if usar_immortal:
             if modo_winday == "ventana_movil_24_48h":
                 emit_log("   ℹ️ Reinicio UTC reciente detectado en winDay: combinando últimas 24-48h.", log_cb=log_cb)
             elif modo_winday == "ultimo_dia_utc_protegido_parche":
                 emit_log("   ℹ️ Bajo volumen tras reinicio UTC; se mantiene último día del ciclo mayor con winWeek.", log_cb=log_cb)
 
-            diccionario_immortal = {}
-            for hid, nombre in mapa_heroes.items():
-                if not nombre:
-                    continue
-                stat_d = mapa_day.get(hid) or {}
-                stat_w = mapa_week.get(hid) or {}
+        diccionario_immortal = {}
+        con_volumen = 0
+        for hid, nombre in mapa_heroes.items():
+            if not nombre:
+                continue
+            stat_d = mapa_day.get(hid) or {}
+            stat_w = mapa_week.get(hid) or {}
 
-                partidas_24h = int(stat_d.get("matchCount", 0) or 0)
-                wins_24h = int(stat_d.get("winCount", 0) or 0)
-                wr_24h = round((wins_24h / partidas_24h) * 100.0, 2) if partidas_24h > 0 else 0.0
+            partidas_24h = int(stat_d.get("matchCount", 0) or 0)
+            wins_24h = int(stat_d.get("winCount", 0) or 0)
+            wr_24h = round((wins_24h / partidas_24h) * 100.0, 2) if partidas_24h > 0 else 0.0
 
-                partidas_semana = int(stat_w.get("matchCount", 0) or 0)
-                wins_semana = int(stat_w.get("winCount", 0) or 0)
-                wr_semana = round((wins_semana / partidas_semana) * 100.0, 2) if partidas_semana > 0 else 0.0
+            partidas_semana = int(stat_w.get("matchCount", 0) or 0)
+            wins_semana = int(stat_w.get("winCount", 0) or 0)
+            wr_semana = round((wins_semana / partidas_semana) * 100.0, 2) if partidas_semana > 0 else 0.0
 
-                wr_combinado, criterio_mezcla = calcular_winrate_blended_heroe(
-                    wr_24h, partidas_24h, wr_semana, partidas_semana, dias_ciclo_mayor
-                )
+            if partidas_24h > 0 or partidas_semana > 0:
+                con_volumen += 1
 
-                diccionario_immortal[normalizar_texto(nombre)] = {
-                    "hero_id": hid,
-                    "nombre_oficial": nombre,
-                    "winrate": wr_combinado,
-                    "winrate_combinado": wr_combinado,
-                    "wr_24h": wr_24h,
-                    "partidas_24h": partidas_24h,
-                    "wr_semana": wr_semana,
-                    "partidas_semana": partidas_semana,
-                    "criterio_mezcla": criterio_mezcla,
-                    "dias_parche_referencia": dias_ciclo_mayor,
-                }
+            wr_combinado, criterio_mezcla = calcular_winrate_blended_heroe(
+                wr_24h, partidas_24h, wr_semana, partidas_semana, dias_ciclo_mayor
+            )
 
-            emit_log(f"   ✅ Meta Immortal cargado ({len(diccionario_immortal)} héroes).", log_cb=log_cb)
-            return diccionario_immortal
+            diccionario_immortal[normalizar_texto(nombre)] = {
+                "hero_id": hid,
+                "nombre_oficial": nombre,
+                "winrate": wr_combinado,
+                "winrate_combinado": wr_combinado,
+                "wr_24h": wr_24h,
+                "wins_24h": wins_24h,
+                "partidas_24h": partidas_24h,
+                "wr_semana": wr_semana,
+                "wins_semana": wins_semana,
+                "partidas_semana": partidas_semana,
+                "criterio_mezcla": criterio_mezcla,
+                "dias_parche_referencia": dias_ciclo_mayor,
+            }
+
+        if not usar_immortal:
+            emit_log(
+                f"   ℹ️ Constantes Stratz cargadas ({len(diccionario_immortal)} héroes; pubs Immortal desactivadas por configuración).",
+                log_cb=log_cb,
+            )
+        elif con_volumen > 0:
+            emit_log(
+                f"   ✅ Meta Immortal cargado ({con_volumen}/{len(diccionario_immortal)} héroes con volumen 24h/7d).",
+                log_cb=log_cb,
+            )
+        else:
+            emit_log(
+                f"   ⚠️ Stratz respondió sin volumen en winDay/winWeek (0/{len(diccionario_immortal)} héroes con partidas). "
+                "No se emitirán métricas Immortal sintéticas.",
+                log_cb=log_cb,
+                level="warning",
+            )
+        return diccionario_immortal
     except Exception as e:
-        emit_log(f"   ❌ Error STRATZ Meta: {e}", log_cb=log_cb, level="error")
+        emit_log(f"   ❌ Error procesando STRATZ Meta: {e}", log_cb=log_cb, level="error")
 
     patch_sync._ULTIMO_ESTADO_PARCHE = estado_patch or patch_sync.sincronizar_parche_valve(log_cb=log_cb)
     return {}
@@ -320,8 +395,8 @@ def obtener_meta_competitivo_pro(log_cb=None):
             clave = normalizar_texto(h["nombre"])
             diccionario_pro[clave] = {
                 "hero_id": h["hero_id"],
-                "ranking_picks_pro": ranking_picks_map.get(clave, 999),
-                "ranking_contest_pro": ranking_contest_map.get(clave, 999),
+                "ranking_picks_pro": ranking_picks_map.get(clave),
+                "ranking_contest_pro": ranking_contest_map.get(clave),
                 "picks_pro": h["picks"],
                 "wins_pro": h["wins"],
                 "bans_pro": h["bans"],
