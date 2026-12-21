@@ -4,6 +4,8 @@ from datetime import datetime, timezone
 import json
 import os
 import re
+import subprocess
+import sys
 import threading
 import time
 import traceback
@@ -140,8 +142,8 @@ def _construir_resumen_extraccion(ultima, archivos, watch_started):
     if not isinstance(payload, dict):
         payload = {}
     teams = payload.get("teams") if isinstance(payload.get("teams"), list) else []
-    rad = next((t.get("name") for t in teams if isinstance(t, dict) and str(t.get("side") or "").lower() == "radiant"), None)
-    dire = next((t.get("name") for t in teams if isinstance(t, dict) and str(t.get("side") or "").lower() == "dire"), None)
+    rad = next((t.get("team_name") or t.get("name") for t in teams if isinstance(t, dict) and str(t.get("side") or "").lower() == "radiant"), None)
+    dire = next((t.get("team_name") or t.get("name") for t in teams if isinstance(t, dict) and str(t.get("side") or "").lower() == "dire"), None)
     title = f"{rad or 'Radiant'} vs {dire or 'Dire'}"
     meta_ctx = payload.get("meta_context") if isinstance(payload.get("meta_context"), dict) else {}
     live_st = payload.get("live_state") if isinstance(payload.get("live_state"), dict) else {}
@@ -387,3 +389,16 @@ def debug_raw(state):
     if not resumen:
         return {"available": False, "summary": None}
     return {"available": True, "summary": resumen}
+
+
+def abrir_carpeta_analisis():
+    """Abre la carpeta local de análisis (JSONs) en el explorador de archivos del sistema."""
+    ruta = os.path.realpath(config.CARPETA_DESTINO)
+    os.makedirs(ruta, exist_ok=True)
+    if os.name == "nt":
+        os.startfile(ruta)  # type: ignore[attr-defined]
+    elif sys.platform == "darwin":
+        subprocess.Popen(["open", ruta], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    else:
+        subprocess.Popen(["xdg-open", ruta], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    return {"ok": True, "path": ruta}

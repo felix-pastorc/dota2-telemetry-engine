@@ -75,6 +75,17 @@ class TestCyberScoreParser(unittest.TestCase):
             for k in ("lh", "dn", "xpm", "key_items", "ult_ready", "respawn_sec", "xp"):
                 self.assertNotIn(k, h)
 
+    def test_07b_limpiar_falsos_ceros_early_game(self):
+        heroes = [
+            {"side": "Radiant", "pos": 1, "hero": "Kez", "lvl": 2, "nw": 1055, "lh": 0, "dn": 0, "xpm": 0, "key_items": []}
+            for _ in range(6)
+        ]
+        limpios = cyberscore_parser.limpiar_falsos_ceros_heroes_live(heroes, reloj_cs=98, fuente_live="cyberscore_live")
+        for h in limpios:
+            self.assertNotIn("xpm", h)
+            self.assertNotIn("lh", h)
+            self.assertNotIn("dn", h)
+
     def test_08_extraer_key_items_filtra_neutral_mochila_y_menores(self):
         p_live = {
             "has_aghs_scepter": True,

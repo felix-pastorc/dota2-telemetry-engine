@@ -6,7 +6,7 @@ import sys
 import unittest
 from unittest.mock import patch
 
-from core import cyberscore_parser, match_builder, patch_sync
+from core import cyberscore_parser, draft_matchups, match_builder, patch_sync, stats
 from tests import (
     ESTADO_PATCH_MOCK,
     PATCH_CACHE_MOCK,
@@ -164,6 +164,102 @@ class TestMatchBuilder(unittest.TestCase):
         payload, _, _, _ = self._run_estructurar_offline(dm)
         prohibidas = find_prohibited_keys_recursive(payload)
         self.assertEqual(prohibidas, [], f"Claves prohibidas detectadas en JSON ciego: {prohibidas}")
+
+    def test_19_hero_pro_30d_rolling_includes_wilson_and_reliability(self):
+        schema3, _ = build_10_heroes_193749()
+        m = build_base_match_dict(schema3, match_id=193749)
+        first_hero_name = schema3[0]["hero"]["name"]
+        first_key = stats.normalizar_texto(first_hero_name)
+        meta_pro = {
+            first_key: {
+                "hero_id": schema3[0]["hero"]["id_steam"],
+                "picks_pro": 60,
+                "wins_pro": 36,
+                "bans_pro": 25,
+                "ranking_picks_pro": 5,
+                "ranking_contest_pro": 7,
+                "eb_wr": stats.empirical_bayes_wr(36, 60, prior=0.50, k=12),
+                "wilson_95": stats.wilson_ci_95(36, 60),
+                "reliability": stats.clasificar_fiabilidad(60),
+            },
+        }
+        with patch.object(match_builder, "construir_draft_matchups_stratz", return_value=None), \
+             patch.object(patch_sync, "obtener_hero_ability_reference", return_value=[]), \
+             patch.object(match_builder, "enriquecer_con_steam_live", return_value={
+                 "matched_game": False,
+                 "steam_live_status": "unavailable",
+                 "pick_order_source": "unavailable",
+                 "pick_order_by_team": None,
+                 "team_pick_order_by_hid": {},
+                 "heroes_live": None,
+                 "nw_distribution": None,
+                 "steam_delayed_snapshot": None,
+             }):
+            payload, _, _, _ = match_builder.estructurar_datos_para_apuestas(
+                m, meta_immortal={}, meta_pro=meta_pro, serie_manual=None, estado_patch=ESTADO_PATCH_MOCK,
+            )
+
+        all_lineup = payload["teams"][0]["lineup"] + payload["teams"][1]["lineup"]
+        target = next(p for p in all_lineup if p["hero"] == first_hero_name)
+        hpr = target["hero_pro_30d_rolling"]
+        self.assertEqual(hpr["wilson_95"], stats.wilson_ci_95(36, 60))
+        self.assertEqual(hpr["reliability"], "SOLIDA")
+        other = next(p for p in all_lineup if p["hero"] != first_hero_name)
+        self.assertEqual(other["hero_pro_30d_rolling"]["wilson_95"], [0.0, 0.0])
+        self.assertEqual(other["hero_pro_30d_rolling"]["reliability"], "NO_FIABLE")
+        self.assertEqual(find_prohibited_keys_recursive(payload), [])
+
+    def test_20_draft_matchups_all_counters_vs_preserves_full_5v5(self):
+        rad = [{"hero_id": i, "heroe": f"Rad{i}"} for i in range(1, 6)]
+        dire = [{"hero_id": i, "heroe": f"Dire{i}"} for i in range(11, 16)]
+
+        # Create 8 notable counter pairs where Dire11 is countered by 3 Radiant heroes (Rad1, Rad2, Rad3)
+        pairs = [
+            (1, 11, 5.1), (2, 11, 4.5), (3, 11, 3.8),
+            (1, 12, 4.2), (2, 12, 3.6), (3, 12, 3.1),
+            (4, 13, 2.9), (5, 14, 2.4),
+        ]
+        orig_cache = copy.deepcopy(draft_matchups._CACHE_MATCHUPS_STRATZ)
+        try:
+            draft_matchups._CACHE_MATCHUPS_STRATZ.clear()
+            import time as _t
+            now = _t.time()
+            for r_id in range(1, 6):
+                draft_matchups._CACHE_MATCHUPS_STRATZ[r_id] = {"ts": now, "vs": {}, "with": {}}
+            for d_id in range(11, 16):
+                draft_matchups._CACHE_MATCHUPS_STRATZ[d_id] = {"ts": now, "vs": {}, "with": {}}
+            for r_id, d_id, syn in pairs:
+                draft_matchups._CACHE_MATCHUPS_STRATZ[r_id]["vs"][d_id] = {
+                    "matchCount": 400, "winCount": 220, "wr_matchup": 55.0, "synergy": syn, "origen": "stratz",
+                }
+                draft_matchups._CACHE_MATCHUPS_STRATZ[d_id]["vs"][r_id] = {
+                    "matchCount": 400, "winCount": 180, "wr_matchup": 45.0, "synergy": -syn, "origen": "stratz",
+                }
+
+            # Add neutral entry for Dire15 so all 10 heroes satisfy cache hit check
+            draft_matchups._CACHE_MATCHUPS_STRATZ[5]["vs"][15] = {
+                "matchCount": 400, "winCount": 200, "wr_matchup": 50.0, "synergy": 0.2, "origen": "stratz",
+            }
+            draft_matchups._CACHE_MATCHUPS_STRATZ[15]["vs"][5] = {
+                "matchCount": 400, "winCount": 200, "wr_matchup": 50.0, "synergy": -0.2, "origen": "stratz",
+            }
+
+            with patch.object(draft_matchups.config, "STRATZ_API_KEY", "test-key"):
+                res = draft_matchups.construir_draft_matchups_stratz(rad, dire)
+
+            self.assertIsNotNone(res)
+            self.assertEqual(len(res["notable_counters_vs"]), 6)
+            self.assertEqual(len(res["all_counters_vs"]), 8)
+            dire11_all = [c for c in res["all_counters_vs"] if c["target_hero"] == "Dire11"]
+            dire11_notable = [c for c in res["notable_counters_vs"] if c["target_hero"] == "Dire11"]
+            self.assertEqual(len(dire11_all), 3)
+            self.assertEqual(len(dire11_notable), 2)
+            for c in res["all_counters_vs"]:
+                self.assertNotIn("advantage", c)
+            self.assertEqual(find_prohibited_keys_recursive(res), [])
+        finally:
+            draft_matchups._CACHE_MATCHUPS_STRATZ.clear()
+            draft_matchups._CACHE_MATCHUPS_STRATZ.update(orig_cache)
 
     def test_paridad_offline_exacta_v1_vs_v2(self):
         v1_path = os.path.join(os.path.dirname(V2_ROOT), "extractor_dota.py")

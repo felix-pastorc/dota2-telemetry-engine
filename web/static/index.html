@@ -5,113 +5,251 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>IA DOTA v2 · Terminal +EV</title>
   <link rel="icon" type="image/svg+xml" href="/favicon.ico" />
+  <link rel="stylesheet" href="/static/tw.css" />
   <link rel="stylesheet" href="/static/styles.css" />
 </head>
 <body>
   <header class="topbar">
     <div class="brand">
-      <span class="brand-title">IA DOTA v2</span>
-      <span class="brand-sub">Terminal Táctica +EV</span>
+      <svg class="brand-mark" viewBox="0 0 28 28" aria-hidden="true">
+        <rect width="28" height="28" rx="6" fill="#171c28" stroke="#242b3b" stroke-width="1"/>
+        <path d="M7 20V8a1 1 0 0 1 1-1h12l-4 4h-5v5z" fill="#22c55e"/>
+        <path d="M21 8v12a1 1 0 0 1-1 1H8l4-4h5v-5z" fill="#f43f5e"/>
+        <line x1="7.5" y1="20.5" x2="20.5" y2="7.5" stroke="#edf2f7" stroke-width="1.6" stroke-linecap="round"/>
+      </svg>
+      <div class="brand-text">
+        <span class="brand-title">IA DOTA v2</span>
+        <span class="brand-sub">Terminal +EV</span>
+      </div>
     </div>
-    <div class="status-badges">
+
+    <div class="status-badges" aria-label="Estado de servicios">
       <span id="badge-brave" class="badge badge-muted">Brave: —</span>
       <span id="badge-patch" class="badge badge-muted">Parche: —</span>
       <span id="badge-steam" class="badge badge-muted">Steam: —</span>
       <span id="badge-meta" class="badge badge-muted">Meta: —</span>
       <span id="badge-watcher" class="badge badge-muted">Watcher: OFF</span>
     </div>
+
     <div class="top-actions">
-      <button id="btn-reload-meta" class="btn btn-sec" type="button">Recargar Meta</button>
-      <button id="btn-restart-brave" class="btn btn-sec" type="button">Reiniciar Brave</button>
-      <button id="btn-debug-raw" class="btn btn-sec" type="button">Debug Raw</button>
-      <button id="btn-history-jump" class="btn btn-sec" type="button">Historial JSONs</button>
-      <button id="btn-shutdown" class="btn btn-danger" type="button" title="Apagar servidor local">Apagar</button>
+      <button id="btn-history-jump" class="btn btn-sec btn-sm" type="button" title="Abrir historial de JSONs guardados">
+        <i data-lucide="history" class="ico"></i>
+        <span>Historial</span>
+      </button>
+
+      <button id="btn-shortcuts-help" class="btn btn-sec btn-sm btn-icon" type="button" title="Atajos de teclado y reglas rápidas" aria-label="Atajos de teclado" aria-expanded="false" aria-controls="shortcuts-popover">
+        <i data-lucide="keyboard" class="ico"></i>
+      </button>
+
+      <details id="system-menu" class="sys-menu">
+        <summary class="btn btn-sec btn-sm" title="Opciones del sistema">
+          <i data-lucide="sliders-horizontal" class="ico"></i>
+          <span>Sistema</span>
+          <i data-lucide="chevron-down" class="ico ico-sm"></i>
+        </summary>
+        <div class="sys-menu-pop" role="menu">
+          <button id="btn-reload-meta" class="menu-item" type="button" role="menuitem">
+            <i data-lucide="refresh-cw" class="ico"></i>
+            <span>Recargar meta (Valve / Stratz)</span>
+          </button>
+          <button id="btn-restart-brave" class="menu-item" type="button" role="menuitem">
+            <i data-lucide="rotate-ccw" class="ico"></i>
+            <span>Reiniciar Brave debug</span>
+          </button>
+          <button id="btn-debug-raw" class="menu-item" type="button" role="menuitem">
+            <i data-lucide="code-2" class="ico"></i>
+            <span>Debug raw (claves)</span>
+          </button>
+          <div class="menu-sep" role="separator"></div>
+          <button id="btn-shutdown" class="menu-item menu-item-danger" type="button" role="menuitem" title="Apagar servidor local">
+            <i data-lucide="power" class="ico"></i>
+            <span>Apagar servidor</span>
+          </button>
+        </div>
+      </details>
+    </div>
+
+    <div id="shortcuts-popover" class="shortcuts-pop hidden" role="dialog" aria-label="Atajos de teclado">
+      <div class="shortcuts-head">
+        <span>Atajos de teclado</span>
+        <button id="btn-shortcuts-close" class="btn-ghost btn-xs" type="button" aria-label="Cerrar atajos">
+          <i data-lucide="x" class="ico"></i>
+        </button>
+      </div>
+      <dl class="shortcuts-list">
+        <div><dt><kbd>/</kbd></dt><dd>Enfocar campo de URL</dd></div>
+        <div><dt><kbd>Enter</kbd></dt><dd>Extraer partida (en URL)</dd></div>
+        <div><dt><kbd>Ctrl</kbd>+<kbd>Enter</kbd></dt><dd>Extraer y seguir en vivo (Watch)</dd></div>
+        <div><dt><kbd>Alt</kbd>+<kbd>C</kbd></dt><dd>Copiar JSON ciego</dd></div>
+        <div><dt><kbd>Alt</kbd>+<kbd>G</kbd></dt><dd>Abrir Gemini</dd></div>
+        <div><dt><kbd>Alt</kbd>+<kbd>R</kbd></dt><dd>Revelar / ocultar cuotas</dd></div>
+        <div><dt><kbd>Alt</kbd>+<kbd>P</kbd></dt><dd>Enfocar Prob. Gemini (%)</dd></div>
+        <div><dt><kbd>Esc</kbd></dt><dd>Cerrar modales o menús</dd></div>
+      </dl>
     </div>
   </header>
 
-  <form id="extract-form" class="extract-bar card" novalidate>
+  <form id="extract-form" class="extract-bar panel" novalidate>
     <div class="extract-input-wrap">
+      <label for="input-urls" class="sr-only">URLs de CyberScore</label>
       <textarea
         id="input-urls"
-        rows="2"
-        placeholder="Pega URL(s) de CyberScore y pulsa Enter (Shift+Enter para varias líneas; ej: https://cyberscore.live/matches/123456/ 1-0)"
+        rows="1"
+        placeholder="Pega URL(s) de CyberScore (ej: cyberscore.live/matches/123456/ 1-0)"
       ></textarea>
+      <div class="extract-hint">
+        <kbd>Enter</kbd> extraer · <kbd>Ctrl+Enter</kbd> Watch · <kbd>Shift+Enter</kbd> varias URLs · marcador opcional <code>1-0</code>
+      </div>
     </div>
+
     <div class="extract-controls">
-      <label class="field-inline">
-        <span>Intervalo</span>
+      <label class="field-inline" for="watch-interval" title="Intervalo de actualización automática en modo Watch">
+        <span class="field-lbl">Intervalo</span>
         <select id="watch-interval">
+          <option value="30">30s</option>
           <option value="45">45s</option>
           <option value="60" selected>60s</option>
           <option value="90">90s</option>
+          <option value="120">120s</option>
+          <option value="180">180s</option>
         </select>
       </label>
-      <button id="btn-extract" class="btn btn-pri" type="submit">Extraer Ahora</button>
-      <button id="btn-watch-start" class="btn btn-live" type="button">Seguir en Vivo (Watch)</button>
-      <button id="btn-watch-stop" class="btn btn-danger" type="button" disabled>Detener Watch</button>
+      <button id="btn-extract" class="btn btn-pri" type="submit">
+        <i data-lucide="zap" class="ico"></i>
+        <span>Extraer ahora</span>
+      </button>
+      <button id="btn-watch-start" class="btn btn-live" type="button">
+        <i data-lucide="radio" class="ico"></i>
+        <span>Watch</span>
+      </button>
+      <button id="btn-watch-stop" class="btn btn-danger" type="button" disabled title="Detener seguimiento automático">
+        <i data-lucide="square" class="ico"></i>
+        <span>Detener</span>
+      </button>
     </div>
+
     <div id="extract-banner" class="extract-banner hidden" role="status" aria-live="polite">
-      <div class="banner-row">
-        <span id="extract-spinner" class="spinner hidden"></span>
-        <strong id="extract-banner-title"></strong>
+      <div class="banner-main">
+        <div class="banner-row">
+          <span id="extract-spinner" class="spinner hidden" aria-hidden="true"></span>
+          <strong id="extract-banner-title"></strong>
+        </div>
+        <div id="extract-banner-detail" class="banner-detail hidden"></div>
       </div>
-      <div id="extract-banner-detail" class="banner-detail"></div>
+      <div class="banner-actions">
+        <button id="btn-extract-cancel" class="btn btn-sec btn-xs hidden" type="button" title="Deja de esperar en esta pestaña (el proceso en Brave puede terminar en segundo plano)">
+          <i data-lucide="x-circle" class="ico ico-sm"></i>
+          <span>Dejar de esperar</span>
+        </button>
+        <button id="btn-banner-close" class="btn-ghost btn-xs hidden" type="button" aria-label="Cerrar aviso">
+          <i data-lucide="x" class="ico"></i>
+        </button>
+      </div>
     </div>
   </form>
 
   <main class="main-grid">
     <aside class="left-col">
-      <section class="card">
-        <div class="card-head">
-          <h2>Puente a Gemini (JSON Ciego)</h2>
-          <span id="file-pill" class="pill pill-muted">Sin captura</span>
+      <section class="panel rail-section panel-bridge">
+        <div class="panel-head">
+          <h2>Puente a Gemini</h2>
+          <span id="file-pill" class="pill pill-muted pill-truncate" title="Sin captura">Sin captura</span>
         </div>
-        <div class="btn-row">
-          <button id="btn-copy-json" class="btn btn-pri btn-wide" type="button" disabled>
-            📋 Copiar JSON Ciego
+
+        <div class="btn-grid-2">
+          <button id="btn-copy-json" class="btn btn-pri" type="button" disabled title="Verificar ausencia de cuotas y copiar payload ciego (Alt+C)">
+            <i data-lucide="copy" class="ico"></i>
+            <span>Copiar JSON ciego</span>
           </button>
-          <button id="btn-view-json" class="btn btn-sec" type="button" disabled>Ver JSON</button>
-          <button id="btn-download-json" class="btn btn-sec" type="button" disabled>Descargar .json</button>
+          <button id="btn-copy-open-gemini" class="btn btn-sec" type="button" disabled title="Verificar, copiar JSON ciego y abrir Gemini">
+            <i data-lucide="arrow-up-right" class="ico"></i>
+            <span>Copiar + Gemini</span>
+          </button>
         </div>
-        <div id="copy-status" class="copy-status">Listo para copiar payload sin cuotas.</div>
+
+        <div class="bridge-utils">
+          <button id="btn-open-gemini" class="btn-util" type="button" title="Abrir Gemini en una pestaña nueva (Alt+G)">
+            <i data-lucide="external-link" class="ico ico-sm"></i>
+            <span>Gemini</span>
+          </button>
+          <button id="btn-view-json" class="btn-util" type="button" disabled title="Inspeccionar JSON ciego">
+            <i data-lucide="eye" class="ico ico-sm"></i>
+            <span>Ver</span>
+          </button>
+          <button id="btn-download-json" class="btn-util" type="button" disabled title="Verificar y descargar JSON ciego">
+            <i data-lucide="download" class="ico ico-sm"></i>
+            <span>Descargar</span>
+          </button>
+          <button id="btn-open-folder" class="btn-util" type="button" title="Abrir carpeta local analisis/">
+            <i data-lucide="folder-open" class="ico ico-sm"></i>
+            <span>Carpeta</span>
+          </button>
+        </div>
+
+        <div class="copy-status-row">
+          <div id="copy-status" class="copy-status" aria-live="polite">Sin payload cargado.</div>
+          <button id="btn-reveal-after-copy" class="btn-link hidden" type="button">Revelar cuotas</button>
+        </div>
       </section>
 
-      <section class="card">
-        <div class="card-head">
-          <h2>Mercado Privado (Solo UI)</h2>
-          <span class="pill pill-warn">NUNCA en JSON</span>
+      <section class="panel rail-section panel-market">
+        <div class="panel-head">
+          <div class="head-with-pill">
+            <h2>Mercado privado</h2>
+            <span class="pill pill-warn">Solo UI</span>
+          </div>
+          <button id="btn-toggle-market" class="btn-ghost btn-xs" type="button" title="Mostrar u ocultar cuotas privadas (Alt+R)">
+            <i data-lucide="eye" class="ico ico-sm"></i>
+            <span>Revelar cuotas</span>
+          </button>
         </div>
-        <div id="market-box" class="market-box muted">
+
+        <div id="market-veil" class="market-veil">
+          <p class="veil-note">Oculto por defecto para consultar a Gemini sin sesgo de anclaje.</p>
+          <div class="veil-actions">
+            <button id="btn-reveal-market" class="btn btn-sec btn-sm" type="button">
+              <i data-lucide="eye" class="ico"></i>
+              <span>Revelar cuotas</span>
+            </button>
+            <label class="chk-inline" for="chk-auto-reveal">
+              <input id="chk-auto-reveal" type="checkbox" />
+              <span>Revelar al copiar JSON</span>
+            </label>
+          </div>
+        </div>
+
+        <div id="market-box" class="market-box hidden">
           Sin datos de cuotas en memoria.
         </div>
       </section>
 
-      <section class="card">
-        <div class="card-head">
+      <section class="panel rail-section panel-calc">
+        <div class="panel-head">
           <h2>Calculadora +EV / Kelly</h2>
           <span id="ev-tier-pill" class="pill pill-muted">Standard</span>
         </div>
+
         <div class="calc-grid">
-          <label class="calc-field calc-span2">
+          <label class="calc-field calc-span2" for="calc-side">
             <span>Lado a apostar</span>
             <select id="calc-side">
               <option value="radiant">Radiant</option>
               <option value="dire">Dire</option>
             </select>
           </label>
-          <label class="calc-field">
+          <label class="calc-field" for="calc-prob">
             <span>Prob. Gemini (%)</span>
-            <input id="calc-prob" type="number" min="1" max="99" step="0.5" value="55" />
+            <input id="calc-prob" type="text" inputmode="decimal" autocomplete="off" placeholder="ej. 58.5" value="" />
           </label>
-          <label class="calc-field">
-            <span>Cuota Bookie</span>
-            <input id="calc-odds" type="number" min="1.01" max="50" step="0.01" value="1.95" />
+          <label class="calc-field" for="calc-odds">
+            <span>Cuota bookie</span>
+            <input id="calc-odds" type="text" inputmode="decimal" autocomplete="off" placeholder="ej. 1.95" value="" />
           </label>
-          <label class="calc-field">
+          <label class="calc-field" for="calc-bankroll">
             <span>Bankroll</span>
-            <input id="calc-bankroll" type="number" min="1" step="10" value="1000" />
+            <input id="calc-bankroll" type="text" inputmode="decimal" autocomplete="off" placeholder="1000" value="1000" />
           </label>
-          <label class="calc-field">
+          <label class="calc-field" for="calc-kelly" title="Fracción de Kelly aplicada para controlar varianza">
             <span>Fracción Kelly</span>
             <select id="calc-kelly">
               <option value="0.25" selected>0.25x</option>
@@ -120,92 +258,147 @@
             </select>
           </label>
         </div>
-        <div id="calc-results" class="calc-results"></div>
+
+        <div id="calc-results" class="calc-results" aria-live="polite"></div>
       </section>
     </aside>
 
     <section class="right-col">
-      <div id="tier-alert" class="alert-banner alert-danger hidden"></div>
+      <div id="tier-alert" class="alert-banner alert-danger hidden" role="alert"></div>
 
-      <section class="card" id="match-overview">
+      <section class="panel" id="match-overview">
         <div class="overview-top">
-          <div>
-            <h1 id="match-title" class="match-title">Esperando extracción...</h1>
-            <div id="match-sub" class="match-sub">Pega una URL de CyberScore o carga un JSON guardado.</div>
+          <div class="overview-headings">
+            <h1 id="match-title" class="match-title">Esperando extracción</h1>
+            <div id="match-sub" class="match-sub">Pega una URL de CyberScore o carga un JSON desde Historial.</div>
           </div>
-          <div id="match-mode-pill" class="pill pill-muted">—</div>
+          <div class="overview-pills">
+            <span id="freshness-pill" class="pill pill-muted hidden" title="Antigüedad de la captura mostrada">—</span>
+            <span id="readonly-pill" class="pill pill-warn hidden" title="Los archivos históricos no incluyen cuotas de mercado">Historial · Solo lectura</span>
+            <span id="match-mode-pill" class="pill pill-muted">—</span>
+          </div>
         </div>
+        <div id="batch-switcher" class="batch-switcher hidden" aria-label="Partidas extraídas en el lote"></div>
         <div id="stat-alerts" class="alerts-list"></div>
-        <div id="series-breakdown" class="maps-grid"></div>
+        <div id="series-breakdown" class="maps-strip"></div>
       </section>
 
-      <section id="live-hud-card" class="card hidden">
-        <div class="card-head">
-          <h2>Estado en Vivo</h2>
-          <span id="live-clock" class="pill pill-live">00:00</span>
+      <section id="live-hud-card" class="panel hidden">
+        <div class="panel-head">
+          <h2>Estado en vivo</h2>
+          <span id="live-clock" class="pill pill-live tabular">00:00</span>
         </div>
+
         <div id="live-hud-metrics" class="hud-metrics"></div>
-        <div id="live-structures" class="structures-grid"></div>
+
+        <div id="live-structures" class="structures-section"></div>
+
         <div id="watcher-feed-wrap" class="watcher-feed-wrap hidden">
-          <h3>Cambios del Watcher</h3>
+          <div class="sub-section-head">
+            <h3>Cambios del Watcher</h3>
+          </div>
           <ul id="watcher-feed" class="watcher-feed"></ul>
         </div>
       </section>
 
-      <section class="card">
-        <div class="card-head">
-          <h2>Tabla Táctica 5v5</h2>
+      <section id="curve-panel" class="panel">
+        <div class="panel-head curve-head">
+          <div class="head-with-pill">
+            <h2>Curva económica y de poder</h2>
+            <span id="curve-meta-pill" class="pill pill-muted tabular">Sin datos</span>
+          </div>
+          <div class="curve-tabs" role="tablist" aria-label="Tipo de curva">
+            <button id="tab-curve-econ" class="curve-tab is-active" type="button" role="tab" aria-selected="true" aria-controls="live-econ-chart-wrap">
+              Económica
+            </button>
+            <button id="tab-curve-draft" class="curve-tab" type="button" role="tab" aria-selected="false" aria-controls="live-econ-chart-wrap">
+              Poder del draft
+            </button>
+          </div>
+        </div>
+
+        <div id="live-econ-chart-wrap" class="chart-section hidden">
+          <div id="live-econ-chart" class="econ-chart" role="img" aria-label="Gráfico de curva económica o de poder"></div>
+        </div>
+        <div id="curve-empty-state" class="curve-empty">
+          Carga o extrae una partida para visualizar la evolución de oro/XP en vivo y el timing del draft.
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-head">
+          <h2>Tabla táctica 5v5</h2>
           <span id="roster-source" class="pill pill-muted">—</span>
         </div>
         <div class="table-wrap">
-          <table class="roster-table">
+          <table id="roster-table" class="roster-table is-prematch">
             <thead>
               <tr>
-                <th>Pos</th>
+                <th class="col-pos">Pos</th>
                 <th>Jugador</th>
-                <th>Rank</th>
+                <th class="num">Rank</th>
                 <th>Héroe / Parche</th>
-                <th>Lvl</th>
-                <th>KDA</th>
-                <th>NW</th>
-                <th>GPM</th>
-                <th>BB</th>
-                <th>Key Items</th>
+                <th>Meta</th>
+                <th>Counters</th>
+                <th class="num col-live">Lvl</th>
+                <th class="col-live">KDA</th>
+                <th class="num col-live">NW</th>
+                <th class="num col-live">GPM</th>
+                <th class="col-live">BB</th>
+                <th class="col-live">Key Items</th>
               </tr>
             </thead>
             <tbody id="roster-tbody">
-              <tr><td colspan="10" class="muted center">Sin datos de alineación.</td></tr>
+              <tr><td colspan="12" class="muted center empty-cell">Sin datos de alineación.</td></tr>
             </tbody>
           </table>
         </div>
       </section>
 
-      <section id="delayed-snap-card" class="card hidden">
-        <div class="card-head">
-          <h2>Steam Delayed Snapshot</h2>
-          <span id="delayed-snap-time" class="pill pill-warn">—</span>
+      <section id="delayed-snap-card" class="panel hidden">
+        <div class="panel-head">
+          <h2>Steam delayed snapshot</h2>
+          <span id="delayed-snap-time" class="pill pill-warn tabular">—</span>
         </div>
         <div id="delayed-snap-warning" class="alert-banner alert-warn"></div>
-        <div id="delayed-snap-builds" class="delayed-grid"></div>
+        <div id="delayed-snap-builds" class="delayed-list"></div>
       </section>
     </section>
   </main>
 
-  <section class="bottom-panel card" id="bottom-panel">
+  <section class="bottom-panel panel" id="bottom-panel">
     <details id="bottom-details">
-      <summary>Logs en Vivo &amp; Historial de JSONs Guardados</summary>
+      <summary class="drawer-summary">
+        <i data-lucide="terminal" class="ico"></i>
+        <span>Logs, debug raw e historial de JSONs guardados</span>
+      </summary>
       <div class="bottom-grid">
-        <div>
+        <div class="drawer-col">
           <div class="subhead">
-            <h3>Logs del Extractor</h3>
-            <span id="log-count" class="muted">0 líneas</span>
+            <h3>Logs del extractor</h3>
+            <div class="btn-row">
+              <span id="log-count" class="muted tabular">0 líneas</span>
+              <button id="btn-debug-raw-drawer" class="btn btn-sec btn-xs" type="button">
+                <i data-lucide="code-2" class="ico ico-sm"></i>
+                <span>Debug raw</span>
+              </button>
+            </div>
           </div>
           <pre id="logs-box" class="logs-box">Sin logs aún.</pre>
         </div>
-        <div>
+        <div class="drawer-col">
           <div class="subhead">
-            <h3>Últimos JSONs Guardados</h3>
-            <button id="btn-refresh-recent" class="btn btn-sec btn-xs" type="button">Actualizar</button>
+            <h3>Últimos JSONs guardados</h3>
+            <div class="btn-row">
+              <button id="btn-open-folder-recent" class="btn btn-sec btn-xs" type="button" title="Abrir carpeta local analisis/">
+                <i data-lucide="folder-open" class="ico ico-sm"></i>
+                <span>Carpeta</span>
+              </button>
+              <button id="btn-refresh-recent" class="btn btn-sec btn-xs" type="button">
+                <i data-lucide="refresh-cw" class="ico ico-sm"></i>
+                <span>Actualizar</span>
+              </button>
+            </div>
           </div>
           <ul id="recent-list" class="recent-list">
             <li class="muted">Cargando historial...</li>
@@ -215,14 +408,34 @@
     </details>
   </section>
 
-  <dialog id="modal-viewer" class="modal">
+  <div id="counter-popover" class="counter-pop hidden" role="dialog" aria-label="Detalle de counters">
+    <div class="counter-pop-head">
+      <strong id="counter-popover-title">Counters</strong>
+      <button id="btn-counter-pop-close" class="btn-ghost btn-xs" type="button" aria-label="Cerrar detalle de counters">
+        <i data-lucide="x" class="ico ico-sm"></i>
+      </button>
+    </div>
+    <div id="counter-popover-body" class="counter-pop-body"></div>
+  </div>
+
+  <div id="toast-stack" class="toast-stack" aria-live="polite" aria-atomic="false"></div>
+
+  <dialog id="modal-viewer" class="modal" aria-labelledby="modal-title">
     <div class="modal-head">
       <h3 id="modal-title">Inspector JSON</h3>
-      <button id="modal-close" class="btn btn-sec btn-xs" type="button">Cerrar</button>
+      <div class="btn-row">
+        <button id="btn-modal-copy" class="btn btn-sec btn-xs" type="button">
+          <i data-lucide="copy" class="ico ico-sm"></i>
+          <span>Copiar</span>
+        </button>
+        <button id="modal-close" class="btn btn-sec btn-xs" type="button">Cerrar</button>
+      </div>
     </div>
     <pre id="modal-pre" class="modal-pre"></pre>
   </dialog>
 
+  <script src="/static/vendor/echarts.min.js"></script>
+  <script src="/static/vendor/lucide.min.js"></script>
   <script src="/static/render.js"></script>
   <script src="/static/app.js"></script>
 </body>

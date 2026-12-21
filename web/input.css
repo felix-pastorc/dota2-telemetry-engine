@@ -1,0 +1,22 @@
+@import "tailwindcss";
+@source "./static/index.html";
+@source "./static/app.js";
+@source "./static/render.js";
+
+@theme {
+  --color-canvas: #07060d;
+  --color-canvas-deep: #0b0c12;
+  --color-panel: #101218;
+  --color-elev: #171923;
+  --color-edge: rgba(255, 255, 255, 0.08);
+  --color-ink: #f1f5f9;
+  --color-ink-muted: #94a3b8;
+  --color-ink-dim: #64748b;
+  --color-violet-accent: #8b5cf6;
+  --color-violet-soft: #a78bfa;
+  --color-radiant: #22c55e;
+  --color-dire: #f43f5e;
+  --color-gold: #f59e0b;
+  --font-sans: "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: "Cascadia Mono", Consolas, ui-monospace, SFMono-Regular, Menlo, monospace;
+}
