@@ -331,8 +331,11 @@ def construir_live_state_bloque(
             team_totals_live = {
                 "source": live_players_source,
                 "radiant_nw": rad_nw, "dire_nw": dir_nw, "nw_diff_radiant": rad_nw - dir_nw,
-                "radiant_total_lvl": rad_lvl, "dire_total_lvl": dir_lvl, "lvl_diff_radiant": rad_lvl - dir_lvl,
             }
+            if rad_lvl > 0 or dir_lvl > 0:
+                team_totals_live["radiant_total_lvl"] = rad_lvl
+                team_totals_live["dire_total_lvl"] = dir_lvl
+                team_totals_live["lvl_diff_radiant"] = rad_lvl - dir_lvl
             if rad_xp > 0 or dir_xp > 0:
                 team_totals_live["radiant_xp"] = rad_xp
                 team_totals_live["dire_xp"] = dir_xp

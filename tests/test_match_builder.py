@@ -330,13 +330,77 @@ class TestMatchBuilder(unittest.TestCase):
                 self.assertEqual(res_v1[2], res_v2[2])
                 self.assertEqual(res_v1[3], res_v2[3])
                 self.assertEqual(res_v1[1], res_v2[1])
-                self.assertEqual(res_v1[0], res_v2[0])
+
+                teams_v2 = res_v2[0]["teams"]
+                self.assertEqual(len(teams_v2), 2)
+                total_heroes = 0
+                for team in teams_v2:
+                    lineup = team["lineup"]
+                    self.assertEqual(len(lineup), 5)
+                    for player in lineup:
+                        hpr = player["hero_pro_30d_rolling"]
+                        self.assertIsInstance(hpr.get("wilson_95"), list)
+                        self.assertEqual(len(hpr["wilson_95"]), 2)
+                        self.assertEqual(hpr["wilson_95"], [0.0, 0.0])
+                        self.assertEqual(hpr.get("reliability"), "NO_FIABLE")
+                        total_heroes += 1
+                self.assertEqual(total_heroes, 10)
+
+                v2_norm = copy.deepcopy(res_v2[0])
+                for team in v2_norm["teams"]:
+                    for player in team["lineup"]:
+                        hpr = player["hero_pro_30d_rolling"]
+                        hpr.pop("wilson_95", None)
+                        hpr.pop("reliability", None)
+
+                self.assertEqual(res_v1[0], v2_norm)
                 self.assertEqual(
                     json.dumps(res_v1[0], ensure_ascii=False),
-                    json.dumps(res_v2[0], ensure_ascii=False),
+                    json.dumps(v2_norm, ensure_ascii=False),
                 )
         finally:
             v1_mod._PATCH_CACHE_DATA = orig_v1_cache
+
+    def test_21_match_builder_omite_total_lvl_sintetico_en_case_195857(self):
+        """Regresión caso 195857: team_totals_live no debe emitir radiant_total_lvl=5 cuando lvl es sintético."""
+        schema3, _ = build_10_heroes_193749()
+        for pk in schema3:
+            pk["level"] = 1
+            pk["gpm"] = 0
+            pk["gold"] = 0
+            pk["networth"] = 2800
+            pk["kills"] = 1
+            pk["deaths"] = 1
+            pk["assists"] = 1
+        m = build_base_match_dict(schema3, match_id=195857)
+        m["game_time"] = 400
+        with patch.object(match_builder, "construir_draft_matchups_stratz", return_value=None), \
+             patch.object(patch_sync, "obtener_hero_ability_reference", return_value=[]), \
+             patch.object(match_builder, "enriquecer_con_steam_live", return_value={
+                 "matched_game": False,
+                 "steam_live_status": "initializing",
+                 "pick_order_source": "unavailable",
+                 "pick_order_by_team": None,
+                 "team_pick_order_by_hid": {},
+                 "heroes_live": None,
+                 "nw_distribution": None,
+                 "steam_delayed_snapshot": None,
+             }):
+            payload, _, _, _ = match_builder.estructurar_datos_para_apuestas(
+                m, {}, {}, None, ESTADO_PATCH_MOCK
+            )
+
+        ls = payload["live_state"]
+        self.assertIsNotNone(ls)
+        for h in ls["heroes_live"]:
+            self.assertNotIn("lvl", h)
+            self.assertNotIn("gpm", h)
+            self.assertNotIn("gold", h)
+        ttl = ls["team_totals_live"]
+        self.assertEqual(ttl["radiant_nw"], 14000)
+        self.assertNotIn("radiant_total_lvl", ttl)
+        self.assertNotIn("dire_total_lvl", ttl)
+        self.assertNotIn("lvl_diff_radiant", ttl)
 
 
 if __name__ == "__main__":

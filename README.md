@@ -84,7 +84,7 @@ El pipeline (`core/` y `browser/`) unifica datos procedentes de cinco fuentes he
 ### 4. Calidad, seguridad y pruebas
 
 - **Protección contra *path traversal* (`web/service.py`):** `_resolver_ruta_json_segura` restringe la lectura histórica en `/api/matches/load/{filename}` mediante regex estricta (`^[A-Za-z0-9._\-]+\.json$`), rechazo explícito de `/`, `\` y `..`, y verificación de prefijo canónico con `os.path.realpath` y `os.path.commonpath`.
-- **Suite de pruebas (`tests/`):** 36 pruebas unitarias y de integración con `unittest` que cubren estadística y devig, sincronización de parches, parser e i18n, política de retraso de Steam (`1080 s`), construcción del payload con auditoría recursiva de claves prohibidas (`find_prohibited_keys_recursive`), endpoints FastAPI, reentrancia de `BRAVE_LOCK` y consistencia de IDs entre HTML y JS.
+- **Suite de pruebas (`tests/`):** 44 pruebas unitarias y de integración con `unittest` que cubren estadística y devig, sincronización de parches, parser e i18n, política de retraso de Steam (`1080 s`), construcción del payload con auditoría recursiva de claves prohibidas (`find_prohibited_keys_recursive`), endpoints FastAPI, reentrancia de `BRAVE_LOCK` y consistencia de IDs entre HTML y JS.
 
 ## Estructura del proyecto
 
@@ -93,7 +93,7 @@ El pipeline (`core/` y `browser/`) unifica datos procedentes de cinco fuentes he
 ├── assets/                     # Icono SVG de la aplicación
 ├── browser/                    # Gestión de Brave (Selenium/CDP) e interceptores JS
 ├── core/                       # APIs externas, parches, parser, estadística y match builder
-├── tests/                      # Suite de 36 pruebas unitarias e integración (unittest)
+├── tests/                      # Suite de 44 pruebas unitarias e integración (unittest)
 ├── web/                        # Servidor FastAPI, AppState, MatchWatcher y frontend estático
 ├── config.py                   # Carga de .env, rutas relativas a PROJECT_ROOT y constantes
 ├── run_web.py                  # Punto de entrada HTTP (FastAPI / Uvicorn)
@@ -169,6 +169,7 @@ Flags disponibles: `--host`, `--port`, `--no-browser`, `--no-preload`.
 | `GET /api/matches/recent` | Lista los archivos `.json` recientes en `analisis/` |
 | `GET /api/matches/load/{filename}` | Carga un JSON histórico en modo solo lectura |
 | `GET /api/debug/raw` | Inspección de claves de primer y segundo nivel del último `match_raw` |
+| `POST /api/folder/open` | Abre la carpeta local `analisis/` en el explorador del sistema (solo localhost) |
 | `POST /api/shutdown` | Apagado ordenado restringido a `localhost` |
 
 ## Pruebas
@@ -177,7 +178,7 @@ Flags disponibles: `--host`, `--port`, `--no-browser`, `--no-preload`.
 PYTHONDONTWRITEBYTECODE=1 .venv/bin/python -B -m unittest discover -s tests -v
 ```
 
-La suite ejecuta 36 pruebas en total; la prueba de paridad histórica en `tests/test_match_builder.py` se omite automáticamente con `skipTest` cuando no está presente el script de referencia heredado fuera del repositorio.
+La suite ejecuta 44 pruebas en total; la prueba de paridad histórica en `tests/test_match_builder.py` se omite automáticamente con `skipTest` cuando no está presente el script de referencia heredado fuera del repositorio.
 
 ## Licencia
 

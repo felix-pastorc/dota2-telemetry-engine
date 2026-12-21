@@ -49,6 +49,13 @@ def _consultar_cyberscore_statistics_in_browser(driver, slug_cs, match_id=None, 
                 txt_len = len(txt_str)
                 preview_120 = re.sub(r"\s+", " ", txt_str[:120]).strip()
 
+                if "octet-stream" in ct_http.lower():
+                    emit_log(
+                        f"   ℹ️ single__statistics ({ident}): respuesta binaria ({ct_http}, {txt_len}B); usando decodificador nativo del panel UI.",
+                        log_cb=log_cb,
+                    )
+                    return mejor_stats_parcial
+
                 if ok and txt_str.strip():
                     try:
                         parsed = json.loads(txt_str)
@@ -135,7 +142,7 @@ def _activar_panel_estadisticas_cyberscore(driver, match_id, diccionario_maestro
     iframe_cerrado_ts = None
     reintento_segundo_ctrl = False
 
-    for paso in range(5):
+    for paso in range(6):
         time.sleep(0.7)
         try:
             sondeo = driver.execute_script(SCRIPT_SONDEO_ITEMS_REACT_CS) or {}
@@ -151,7 +158,7 @@ def _activar_panel_estadisticas_cyberscore(driver, match_id, diccionario_maestro
         if iframe_estaba_visible and iframes_vis == 0:
             if iframe_cerrado_ts is None:
                 iframe_cerrado_ts = time.time()
-            elif (time.time() - iframe_cerrado_ts) >= 1.4:
+            elif (time.time() - iframe_cerrado_ts) >= 2.1:
                 break
         elif paso == 1 and not reintento_segundo_ctrl and res_clic.get("tipo") == "prio2_iframe_switcher" and iframes_vis > 0:
             reintento_segundo_ctrl = True
@@ -162,8 +169,8 @@ def _activar_panel_estadisticas_cyberscore(driver, match_id, diccionario_maestro
             except Exception:
                 pass
 
-    if iframe_cerrado_ts is not None and (time.time() - iframe_cerrado_ts) < 1.4:
-        time.sleep(max(0.0, 1.4 - (time.time() - iframe_cerrado_ts)))
+    if iframe_cerrado_ts is not None and (time.time() - iframe_cerrado_ts) < 2.1:
+        time.sleep(max(0.0, 2.1 - (time.time() - iframe_cerrado_ts)))
 
     try:
         textos_cap_post = driver.execute_script("return window.__CS_CAPTURED__ || [];") or []
