@@ -25,6 +25,7 @@ from core.match_sections import (
 from core.meta_apis import (
     calcular_key_deltas_draft,
     construir_draft_matchups_stratz,
+    construir_lane_matchups,
     obtener_matchups_draft_stratz,
 )
 from core.patch_sync import (
@@ -163,6 +164,7 @@ def estructurar_datos_para_apuestas(match, meta_immortal, meta_pro, serie_manual
         mapa_matchups = obtener_matchups_draft_stratz(ids_rad, ids_dire, log_cb=log_cb)
         deltas_por_hid = calcular_key_deltas_draft(heroes_rad_info, heroes_dire_info, mapa_matchups)
     draft_matchups_stratz = construir_draft_matchups_stratz(heroes_rad_info, heroes_dire_info, log_cb=log_cb)
+    lane_matchups = construir_lane_matchups(heroes_rad_info, heroes_dire_info)
 
     steam_info = enriquecer_con_steam_live(
         match, reloj_cs, heroes_rad_info, heroes_dire_info, nombre_rad, nombre_dire, log_cb=log_cb
@@ -213,6 +215,8 @@ def estructurar_datos_para_apuestas(match, meta_immortal, meta_pro, serie_manual
                     item_p["team_pick_order"] = orden_picks_hid[hid_tmp]
             if item_p["team_pick_order"] is None and h_norm_tmp in orden_picks_hero_norm:
                 item_p["team_pick_order"] = orden_picks_hero_norm[h_norm_tmp]
+            if pick_order_source == "unavailable" and item_p.get("team_pick_order") is None:
+                item_p.pop("team_pick_order", None)
         lineup_por_lado[lado_k].sort(key=lambda x: x["pos"] if isinstance(x.get("pos"), int) else 99)
 
     if config.CONSULTAR_MATCHUPS_PUBS_STRATZ and deltas_pub_candidatos:
@@ -400,8 +404,25 @@ def estructurar_datos_para_apuestas(match, meta_immortal, meta_pro, serie_manual
             if isinstance(h_snap, dict):
                 live_key_items.extend(h_snap.get("completed_items") or [])
 
+    if status_match in ("ended", "ended_series"):
+        match_stage = "ended"
+    elif es_modo_live and status_match in ("pause", "pause_in_match"):
+        match_stage = "paused"
+    elif es_modo_live:
+        match_stage = "live"
+    elif (len(lineup_por_lado["radiant"]) + len(lineup_por_lado["dire"])) < 10:
+        match_stage = "pre_draft"
+    elif es_pre_horn_inactivo or (reloj_cs is not None and reloj_cs <= 0):
+        match_stage = "pre_horn"
+    else:
+        match_stage = "post_draft"
+
     patch_grounding = construir_patch_grounding(
-        heroes_rad_info + heroes_dire_info, estado_patch_ef, live_key_items=live_key_items, log_cb=log_cb
+        heroes_rad_info + heroes_dire_info,
+        estado_patch_ef,
+        live_key_items=live_key_items,
+        mode=mode_str,
+        log_cb=log_cb,
     )
 
     missing_signals = []
@@ -450,6 +471,7 @@ def estructurar_datos_para_apuestas(match, meta_immortal, meta_pro, serie_manual
         "major_patch_age_days": dias_major_act,
         "patch_regime": estado_patch_ef["patch_regime"],
         "mode": mode_str,
+        "match_stage": match_stage,
         "feed_delay_sec": steam_info.get("feed_delay_sec") if live_players_source == "steam_synced" else None,
         "steam_live_status": steam_live_status_final,
         "tier_integrity_flag": tier_integrity_flag,
@@ -468,11 +490,22 @@ def estructurar_datos_para_apuestas(match, meta_immortal, meta_pro, serie_manual
             "bans": bans_por_equipo,
             "pick_order_source": pick_order_source,
             "pick_order_by_team": pick_order_by_team,
+            "lane_matchups": lane_matchups,
             "draft_matchups_stratz": draft_matchups_stratz,
         },
         "teams": teams_json,
         "live_state": live_state,
     })
+
+    gold_summary_priv = info_oro.get("lectura_rapida")
+    if live_state and isinstance(live_state.get("gold_lead"), dict) and live_state["gold_lead"].get("radiant_diff") is not None:
+        gl_priv = live_state["gold_lead"]
+        if not gold_summary_priv or gl_priv.get("source") != "cyberscore_networth_curve":
+            rd_priv = int(gl_priv["radiant_diff"])
+            if rd_priv == 0:
+                gold_summary_priv = "Empate de oro (0)"
+            else:
+                gold_summary_priv = f"+{abs(rd_priv):,} de oro a favor de {gl_priv.get('leader') or (nombre_rad if rd_priv > 0 else nombre_dire)}"
 
     contexto_privado = {
         "equipo_radiant": nombre_rad,
@@ -480,7 +513,7 @@ def estructurar_datos_para_apuestas(match, meta_immortal, meta_pro, serie_manual
         "resumen_cuotas_mercado": resumen_cuotas,
         "minuto_partida": tiempo_str,
         "kills_str": f"{score_kills_rad} - {score_kills_dire}",
-        "gold_summary": (live_state.get("gold_lead") or {}).get("summary") if live_state else info_oro.get("lectura_rapida"),
+        "gold_summary": gold_summary_priv,
         "live_players_source": live_players_source,
         "steam_matched": steam_info.get("matched_game", False),
         "steam_synced": live_players_source == "steam_synced",

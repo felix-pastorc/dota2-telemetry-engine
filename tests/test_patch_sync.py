@@ -91,9 +91,83 @@ class TestPatchSync(unittest.TestCase):
                 live_key_items=["Black King Bar", "Magic Wand"],
             )
         self.assertIn("Largo", pg["new_hero_mechanics"])
+        self.assertIsInstance(pg["new_hero_mechanics"]["Largo"][0], str)
+        self.assertIn("Encore [Unit Target / AoE | Magical | BKB: No]:", pg["new_hero_mechanics"]["Largo"][0])
         self.assertIn("Puck", pg["drafted_hero_changes_current_cycle"])
         self.assertIn("Black King Bar", pg["key_item_changes_current_cycle"])
         self.assertNotIn("Magic Wand", pg["key_item_changes_current_cycle"])
+
+    def test_patch_grounding_compaction_live_vs_prematch_y_flavor_text(self):
+        # 1. Flavor text cleanup
+        from core import patch_notes_utils
+        nota_chiste = "Total cost decreased from 4200g to 4000g (due to... Kaya and Sange cost decrease. Individually)"
+        self.assertEqual(
+            patch_notes_utils._limpiar_nota_parche(nota_chiste),
+            "Total cost decreased from 4200g to 4000g",
+        )
+        self.assertTrue(patch_notes_utils._es_nota_flavor_o_cosmetica("Now displays a number in the overhead effect for clarity"))
+        self.assertFalse(patch_notes_utils._es_nota_flavor_o_cosmetica("Cooldown decreased from 12s to 10s"))
+        self.assertFalse(patch_notes_utils._es_nota_flavor_o_cosmetica("Now partially disabled by Break"))
+
+        # 2. Compact new_hero_mechanics reduces size by >= 50%
+        mech_largo = [
+            {
+                "ability": "Echo Slash",
+                "behavior": "No Target",
+                "damage_type": "Physical",
+                "pierces_bkb": "N/A",
+                "summary": "Kez slashes forward in a 800 distance line with his Katana, attacking enemies in an area and applying a brief 100% impact slow. After a short delay, the area is attacked again.",
+            },
+            {
+                "ability": "Raptor Dance",
+                "behavior": "No Target / AoE / Ultimate",
+                "damage_type": "Physical",
+                "pierces_bkb": "Yes",
+                "summary": "Kez enters into an uncontrollable state for 1 second, becoming invulnerable for 0.2s and receiving a basic dispel. If the cast completes successfully, Kez performs a series of deadly radial slashes around him.",
+            },
+        ]
+        compacto = patch_notes_utils.compactar_mecanicas_heroe(mech_largo)
+        self.assertEqual(len(compacto), 2)
+        self.assertIn("Echo Slash [No Target | Physical | BKB: N/A]:", compacto[0])
+        self.assertIn("800", compacto[0])
+        self.assertLessEqual(
+            len(json.dumps(compacto, ensure_ascii=False)),
+            len(json.dumps(mech_largo, ensure_ascii=False)) * 0.5,
+        )
+
+        # 3. Dynamic item pruning: live keeps live items + max 6 tactical extras; pre-match keeps max 8 tactical
+        items_names = [
+            "Black King Bar", "Pipe of Insight", "Crimson Guard", "Nullifier",
+            "Force Staff", "Hurricane Pike", "Manta Style", "Eye of Skadi",
+            "Shiva's Guard", "Disperser", "Refresher Orb", "Desolator",
+        ]
+        items_by_id = {str(100 + i): {"id": 100 + i, "name": nom} for i, nom in enumerate(items_names)}
+        items_pn = [
+            {
+                "ability_id": 100 + i,
+                "ability_notes": [{"note": f"Total cost decreased from 4200g to 4000g (due to... {nom} cost decrease. Individually)"}],
+            }
+            for i, nom in enumerate(items_names)
+        ]
+        items_pn.append({"ability_id": 100, "ability_notes": [{"note": "Updated tooltip for clarity"}]})
+        patch_cache_sim = {
+            "items_by_id": items_by_id,
+            "patchnotes_cycle": {"7.42": {"patch_number": "7.42", "heroes": [], "items": items_pn}},
+        }
+        pg_live = patch_sync.construir_patch_grounding(
+            [], ESTADO_PATCH_MOCK, patch_cache=patch_cache_sim, live_key_items=["Desolator"], mode="live"
+        )
+        self.assertIn("Desolator", pg_live["key_item_changes_current_cycle"])
+        self.assertEqual(len(pg_live["key_item_changes_current_cycle"]), 7)
+        for v_txt in pg_live["key_item_changes_current_cycle"].values():
+            self.assertNotIn("due to...", v_txt.lower())
+            self.assertNotIn("tooltip", v_txt.lower())
+
+        pg_pre = patch_sync.construir_patch_grounding(
+            [], ESTADO_PATCH_MOCK, patch_cache=patch_cache_sim, live_key_items=[], mode="pre_match_post_draft"
+        )
+        self.assertEqual(len(pg_pre["key_item_changes_current_cycle"]), 8)
+        self.assertNotIn("Desolator", pg_pre["key_item_changes_current_cycle"])
 
     def test_verificar_vigencia_cycle_rules_emite_warning_en_collector(self):
         with tempfile.TemporaryDirectory() as tmpdir:

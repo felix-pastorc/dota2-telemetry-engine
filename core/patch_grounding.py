@@ -12,6 +12,7 @@ from core.patch_notes_utils import (  # noqa: F401
     _formatear_notas_agrupadas,
     _limpiar_nota_parche,
     _recortar_texto_limpio,
+    compactar_mecanicas_heroe,
 )
 from core.stats import _tupla_version_parche, normalizar_texto
 
@@ -172,7 +173,7 @@ def obtener_hero_ability_reference(hero_id, patch_cache=None, guardar_cache=True
         return None
 
 
-def construir_patch_grounding(heroes_draft, estado_patch, patch_cache=None, live_key_items=None, log_cb=None):
+def construir_patch_grounding(heroes_draft, estado_patch, patch_cache=None, live_key_items=None, mode=None, log_cb=None):
     """Construye el bloque compacto patch_grounding acumulando todas las versiones del ciclo mayor vigente."""
     cache = patch_cache if isinstance(patch_cache, dict) else patch_sync._PATCH_CACHE_DATA
     reglas = patch_sync.cargar_o_crear_cycle_rules(estado_patch, log_cb=log_cb)
@@ -210,12 +211,22 @@ def construir_patch_grounding(heroes_draft, estado_patch, patch_cache=None, live
                 guardar_cache=(patch_cache is None),
             )
             if mecanicas:
-                new_hero_mechanics[nombre] = mecanicas
+                mecanicas_compactas = compactar_mecanicas_heroe(mecanicas)
+                if mecanicas_compactas:
+                    new_hero_mechanics[nombre] = mecanicas_compactas
 
     items_by_id = cache.get("items_by_id") if isinstance(cache.get("items_by_id"), dict) else {}
     core_items_norm = {normalizar_texto(x) for x in config.CORE_TEAMFIGHT_ITEMS}
     excluidos_norm = {normalizar_texto(x) for x in config.PATCH_GROUNDING_ITEMS_EXCLUIDOS}
-    objetivo_items_norm = set(core_items_norm)
+    items_maps_ciclo = [
+        (ver_p, _extraer_notas_items_patchnotes(pn_data, items_by_id))
+        for ver_p, pn_data in bloques_ciclo
+    ]
+
+    def _item_tiene_cambios(clave_n):
+        return any(bool((imap.get(clave_n) or {}).get("notes")) for _, imap in items_maps_ciclo)
+
+    live_items_norm = set()
     for it_live in (live_key_items or []):
         raw_live = str(it_live or "").strip()
         if not raw_live or "recipe" in raw_live.lower():
@@ -224,12 +235,23 @@ def construir_patch_grounding(heroes_draft, estado_patch, patch_cache=None, live
         if not norm_live:
             continue
         if (norm_live in core_items_norm) or (norm_live not in excluidos_norm):
-            objetivo_items_norm.add(norm_live)
+            live_items_norm.add(norm_live)
 
-    items_maps_ciclo = [
-        (ver_p, _extraer_notas_items_patchnotes(pn_data, items_by_id))
-        for ver_p, pn_data in bloques_ciclo
+    tactical_priority_norm = [
+        normalizar_texto(x)
+        for x in getattr(config, "HIGH_IMPACT_TACTICAL_ITEMS", sorted(config.CORE_TEAMFIGHT_ITEMS))
     ]
+    objetivo_items_norm = {k for k in live_items_norm if _item_tiene_cambios(k)}
+    limite_extra = 6 if mode in ("live", "ended") else 8
+    extras_agregados = 0
+    for tac_norm in tactical_priority_norm:
+        if extras_agregados >= limite_extra:
+            break
+        if tac_norm in objetivo_items_norm:
+            continue
+        if _item_tiene_cambios(tac_norm):
+            objetivo_items_norm.add(tac_norm)
+            extras_agregados += 1
 
     cambios_por_item = {}
     for clave_norm in sorted(objetivo_items_norm):

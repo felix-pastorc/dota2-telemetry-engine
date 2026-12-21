@@ -88,7 +88,7 @@ MIN_MUESTRA_24H_IMMORTAL = 150      # Muestra mínima diaria (24h) para aplicar 
 CONSULTAR_META_IMMORTAL_STRATZ = True
 # Independiente de la meta Immortal: controla solo key_deltas legados por héroe (calcular_key_deltas_draft).
 CONSULTAR_MATCHUPS_PUBS_STRATZ = False
-PAYLOAD_SCHEMA_VERSION = "2.1.0"
+PAYLOAD_SCHEMA_VERSION = "2.2.0"
 
 QUERY_STRATZ_IMMORTAL = """
 query GetImmortalMeta {
@@ -134,6 +134,13 @@ CORE_TEAMFIGHT_ITEMS = {
     "Radiance", "Battle Fury", "Aeon Disk", "Glimmer Cape",
     "Force Staff", "Hurricane Pike", "Blade Mail", "Guardian Greaves",
 }
+
+HIGH_IMPACT_TACTICAL_ITEMS = [
+    "Black King Bar", "Pipe of Insight", "Crimson Guard", "Nullifier",
+    "Force Staff", "Hurricane Pike", "Manta Style", "Eye of Skadi",
+    "Shiva's Guard", "Disperser", "Refresher Orb", "Blink Dagger",
+    "Glimmer Cape", "Lotus Orb", "Linken's Sphere", "Scythe of Vyse",
+]
 
 PATCH_GROUNDING_ITEMS_EXCLUIDOS = {
     "Wraith Band", "Bracer", "Null Talisman", "Boots", "Boots of Speed",

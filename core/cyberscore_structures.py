@@ -131,16 +131,11 @@ def decodificar_estructuras_en_vivo(match, steam_scoreboard_sync=None):
         n_torres = (len(torres["top"]) + len(torres["mid"]) + len(torres["bot"]) + len(torres["ancient"])) if tm is not None else None
         n_rax = (len(barracas["top"]) + len(barracas["mid"]) + len(barracas["bot"])) if bm is not None else None
 
-        def _fmt_linea(t_list, b_list):
-            t_txt = ",".join(t_list) if t_list else "none"
-            b_txt = ",".join(b_list) if b_list else "none"
-            return f"{t_txt} | rax: {b_txt}"
-
         detalle = {
-            "top": _fmt_linea(torres["top"], barracas["top"]),
-            "mid": _fmt_linea(torres["mid"], barracas["mid"]),
-            "bot": _fmt_linea(torres["bot"], barracas["bot"]),
-            "ancient": ",".join(torres["ancient"]) if torres["ancient"] else "none",
+            "top": {"towers": torres["top"], "rax": barracas["top"]},
+            "mid": {"towers": torres["mid"], "rax": barracas["mid"]},
+            "bot": {"towers": torres["bot"], "rax": barracas["bot"]},
+            "ancient": torres["ancient"],
         }
         return detalle, n_torres, n_rax
 

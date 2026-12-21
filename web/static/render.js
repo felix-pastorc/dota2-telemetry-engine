@@ -171,10 +171,10 @@
   function buildHeroCountersIndex(payload) {
     const idx = new Map();
     const dm = payload?.draft_meta?.draft_matchups_stratz;
-    const hasStratz = Boolean(dm && (Array.isArray(dm.all_counters_vs) || Array.isArray(dm.notable_counters_vs)));
+    const hasStratz = Boolean(dm && (Array.isArray(dm.counters_vs) || Array.isArray(dm.all_counters_vs) || Array.isArray(dm.notable_counters_vs)));
     const caveat = dm?.caveat || "";
     const rawCounters = hasStratz
-      ? (Array.isArray(dm.all_counters_vs) ? dm.all_counters_vs : dm.notable_counters_vs)
+      ? (Array.isArray(dm.counters_vs) ? dm.counters_vs : (Array.isArray(dm.all_counters_vs) ? dm.all_counters_vs : dm.notable_counters_vs))
       : [];
     const rawSyns = Array.isArray(dm?.notable_synergies_with) ? dm.notable_synergies_with : [];
 
@@ -585,8 +585,19 @@
     }).join("");
   }
 
-  function parseLaneStructures(laneStr) {
-    const raw = String(laneStr || "").toLowerCase();
+  function parseLaneStructures(laneVal) {
+    if (laneVal && typeof laneVal === "object") {
+      const towList = Array.isArray(laneVal.towers) ? laneVal.towers.map((x) => String(x || "").toLowerCase()) : [];
+      const raxList = Array.isArray(laneVal.rax) ? laneVal.rax.map((x) => String(x || "").toLowerCase()) : [];
+      return {
+        t1: towList.includes("t1"),
+        t2: towList.includes("t2"),
+        t3: towList.includes("t3"),
+        melee: raxList.includes("melee"),
+        ranged: raxList.includes("ranged"),
+      };
+    }
+    const raw = String(laneVal || "").toLowerCase();
     const parts = raw.split("|");
     const towPart = parts[0] || "";
     const raxPart = parts[1] || "";
@@ -599,8 +610,11 @@
     };
   }
 
-  function parseAncientTowers(ancStr) {
-    const matches = String(ancStr || "").toUpperCase().match(/T4/g);
+  function parseAncientTowers(ancVal) {
+    if (Array.isArray(ancVal)) {
+      return ancVal.filter((x) => /t4/i.test(String(x || ""))).length;
+    }
+    const matches = String(ancVal || "").toUpperCase().match(/T4/g);
     return matches ? matches.length : 0;
   }
 
@@ -704,11 +718,25 @@
         ${drawNode(89.5, 27, dirBot.ranged, dirColor, 2, true)}
       </svg>`;
 
-    const compactLane = (str) => String(str || "—")
-      .replace(/melee/gi, "M")
-      .replace(/ranged/gi, "R")
-      .replace(/none/gi, "0")
-      .replace(/\s*\|\s*rax:\s*/i, " / ");
+    const compactLane = (val) => {
+      if (val && typeof val === "object") {
+        const t = Array.isArray(val.towers) && val.towers.length ? val.towers.join(",") : "0";
+        const r = Array.isArray(val.rax) && val.rax.length
+          ? val.rax.map((x) => String(x || "").replace(/melee/gi, "M").replace(/ranged/gi, "R")).join(",")
+          : "0";
+        return `${t} / ${r}`;
+      }
+      return String(val || "—")
+        .replace(/melee/gi, "M")
+        .replace(/ranged/gi, "R")
+        .replace(/none/gi, "0")
+        .replace(/\s*\|\s*rax:\s*/i, " / ");
+    };
+
+    const formatAncient = (val) => {
+      if (Array.isArray(val)) return val.length ? val.join(",") : "0";
+      return val || "—";
+    };
 
     const sideHtml = (cls, name, det, nTow, nRax) => `
       <div>
@@ -719,7 +747,7 @@
         <div class="struct-lane-row"><span>TOP</span><span>${esc(compactLane(det.top))}</span></div>
         <div class="struct-lane-row"><span>MID</span><span>${esc(compactLane(det.mid))}</span></div>
         <div class="struct-lane-row"><span>BOT</span><span>${esc(compactLane(det.bot))}</span></div>
-        <div class="struct-lane-row"><span>T4</span><span>${esc(det.ancient || "—")}</span></div>
+        <div class="struct-lane-row"><span>T4</span><span>${esc(formatAncient(det.ancient))}</span></div>
       </div>`;
 
     container.innerHTML = `
@@ -1161,12 +1189,21 @@
       return "";
     };
 
+    const formatTrendDiff = (numVal, legacyStr) => {
+      if (numVal != null && Number.isFinite(Number(numVal))) {
+        const d = Number(numVal);
+        if (Math.abs(d) <= 500) return "estable";
+        return `${d > 0 ? radName : direName} ${formatSignedK(Math.abs(d))}`;
+      }
+      return legacyStr ? stripDisplayEmojis(legacyStr) : "—";
+    };
+
     const radGoldDiff = Number(g.radiant_diff ?? 0);
     const goldValCls = radGoldDiff > 0 ? "is-rad" : (radGoldDiff < 0 ? "is-dire" : "");
     const peakParts = [formatPeak(g.peak_radiant, "Rad"), formatPeak(g.peak_dire, "Dire")].filter(Boolean);
     const goldSub = peakParts.length
       ? peakParts.join(" · ")
-      : `3m: ${stripDisplayEmojis(g.trend_3m || "—")}`;
+      : `3m: ${formatTrendDiff(g.trend_3m_radiant_diff, g.trend_3m)}`;
 
     const xpDiff = xp ? Number(xp.radiant_diff ?? 0) : null;
     const xpValCls = xpDiff != null ? (xpDiff > 0 ? "is-rad" : (xpDiff < 0 ? "is-dire" : "")) : "";
@@ -1192,7 +1229,7 @@
         lbl: "XP lead",
         val: xp ? (xp.radiant_diff != null ? formatSignedK(xp.radiant_diff) : stripDisplayEmojis(xp.summary || "0")) : "Sin curva XP",
         cls: xpValCls,
-        sub: xp?.trend_3m ? `3m: ${stripDisplayEmojis(xp.trend_3m)}` : "",
+        sub: xp ? ((xp.trend_3m_radiant_diff != null || xp.trend_3m) ? `3m: ${formatTrendDiff(xp.trend_3m_radiant_diff, xp.trend_3m)}` : "") : "",
       },
       {
         lbl: "Roshan",

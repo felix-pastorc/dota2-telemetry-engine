@@ -348,9 +348,7 @@ def limpiar_y_resumir_historial(
             "eb_wr": 50.0,
             "wilson_95": None,
             "reliability": "NO_FIABLE",
-            "current_cycle_record": "0W - 0L",
-            "current_cycle_n": 0,
-            "current_cycle_eb_wr": 50.0,
+            "all_current_cycle": True,
             "ultimas_partidas": [],
         }
 
@@ -430,11 +428,9 @@ def limpiar_y_resumir_historial(
         es_forfeit = (not marcador_serie_hist and kr_int == 0 and kd_int == 0)
 
         item_hist = {
-            "id_match": m_id_raw,
             "torneo": torneo_nom,
             "enfrentamiento": f"{nom_rad} vs {nom_dire}",
             "resultado": res_codigo,
-            "equipo_ganador": equipo_ganador_nom,
         }
         if not marcador_serie_hist:
             item_hist["marcador_kills"] = f"{kr_int} - {kd_int}"
@@ -444,7 +440,7 @@ def limpiar_y_resumir_historial(
             item_hist["nota"] = "forfeit_o_sin_kills"
         if dt_partida_utc is not None:
             item_hist["fecha_partida"] = dt_partida_utc.strftime("%Y-%m-%d %H:%M UTC")
-        if etiqueta_parche is not None:
+        if etiqueta_parche is not None and etiqueta_parche != "CICLO_ACTUAL":
             item_hist["etiqueta_parche"] = etiqueta_parche
 
         es_pre_parche_antigua = (
@@ -486,14 +482,18 @@ def limpiar_y_resumir_historial(
     record_str = f"{victorias}W - {empates}D - {derrotas}L" if empates > 0 else f"{victorias}W - {derrotas}L"
     record_act_str = f"{vic_act}W - {emp_act}D - {der_act}L" if emp_act > 0 else f"{vic_act}W - {der_act}L"
 
-    return {
+    resumen = {
         "record": record_str,
         "n": total,
         "eb_wr": empirical_bayes_wr(puntos_tot, total, prior=0.50, k=20),
         "wilson_95": wilson_ci_95(puntos_tot, total),
         "reliability": clasificar_fiabilidad(total),
-        "current_cycle_record": record_act_str,
-        "current_cycle_n": n_act,
-        "current_cycle_eb_wr": empirical_bayes_wr(puntos_act, n_act, prior=0.50, k=20),
-        "ultimas_partidas": partidas_limpias,
     }
+    if n_act == total:
+        resumen["all_current_cycle"] = True
+    else:
+        resumen["current_cycle_record"] = record_act_str
+        resumen["current_cycle_n"] = n_act
+        resumen["current_cycle_eb_wr"] = empirical_bayes_wr(puntos_act, n_act, prior=0.50, k=20)
+    resumen["ultimas_partidas"] = partidas_limpias
+    return resumen

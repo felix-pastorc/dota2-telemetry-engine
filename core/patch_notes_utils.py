@@ -9,13 +9,54 @@ _RE_CAMBIO_ESTRUCTURAL = re.compile(
 )
 
 
+_RE_MECANICA_CLAVE = re.compile(
+    r"\b(?:damage|stun|slow|silence|dispel|bkb|debuff immunity|spell immunity|break|cooldown|"
+    r"mana|armor|radius|range|duration|lifesteal|illusion|creep|roshan|tower|gold|xp|rework|"
+    r"replaced|removed|new ability|aghanim|shard|scepter|talent|pierce|invisible|vision|attack|"
+    r"cast|channel|disarm|root|hex|mute|taunt|fear|ethereal|invulnerable|phased|barrier|shield|"
+    r"heal|regen|movement speed|attack speed|health|strength|agility|intelligence|cleave|crit|"
+    r"bash|evasion|status resistance|magic resistance|leashed|banish|cyclone|forced movement|"
+    r"backpack|charge|stack|proc|trigger)\b",
+    re.IGNORECASE,
+)
+
+_RE_FLAVOR_O_COSMETICO = re.compile(
+    r"\b(?:tooltip|overhead effect|on-screen effect|ability icon|visual effect|particle|"
+    r"animation|audio|sound effect|for clarity|cosmetic|portrait|model|flavor)\b",
+    re.IGNORECASE,
+)
+
+
+def _limpiar_flavor_text_nota(texto):
+    """Elimina chistes o paréntesis redundantes sin cifras preservando cambios numéricos/mecánicos."""
+    if not texto or not isinstance(texto, str):
+        return ""
+    t = re.sub(r"\s*\(\s*due to\.\.\.[^)]*\)", "", texto, flags=re.IGNORECASE)
+    t = re.sub(r"\s*\(\s*due to [^)\d]*cost (?:decrease|increase)[^)\d]*\)", "", t, flags=re.IGNORECASE)
+    t = re.sub(r"\s+([.,;:!?])", r"\1", t)
+    return re.sub(r"\s+", " ", t).strip()
+
+
+def _es_nota_flavor_o_cosmetica(texto):
+    """Detecta notas puramente cosméticas/UI o humorísticas sin dígitos ni palabras clave mecánicas."""
+    if not texto or not isinstance(texto, str):
+        return True
+    if re.search(r"\d", texto):
+        return False
+    if _RE_MECANICA_CLAVE.search(texto):
+        return False
+    if _RE_FLAVOR_O_COSMETICO.search(texto):
+        return True
+    return ("..." in texto) or ("!" in texto)
+
+
 def _limpiar_nota_parche(texto):
     if not texto or not isinstance(texto, str):
         return ""
     t = re.sub(r"<br\s*/?>", " ", texto, flags=re.IGNORECASE)
     t = re.sub(r"<[^>]+>", " ", t)
     t = html.unescape(t)
-    return re.sub(r"\s+", " ", t).strip()
+    return _limpiar_flavor_text_nota(re.sub(r"\s+", " ", t).strip())
 
 
 def _extraer_notas_heroe_desde_patchnotes(hero_entry, abilities_by_id=None):
@@ -38,7 +79,7 @@ def _extraer_notas_heroe_desde_patchnotes(hero_entry, abilities_by_id=None):
             if isinstance(indent, int) and indent > 1:
                 continue
             limpio = _limpiar_nota_parche(item.get("note"))
-            if not limpio:
+            if not limpio or _es_nota_flavor_o_cosmetica(limpio):
                 continue
             if revisar_estructural and _RE_CAMBIO_ESTRUCTURAL.search(limpio):
                 es_cambio_estructural = True
@@ -130,7 +171,7 @@ def _extraer_notas_items_patchnotes(patchnotes_data, items_by_id):
             if not isinstance(n_obj, dict):
                 continue
             limpio = _limpiar_nota_parche(n_obj.get("note"))
-            if limpio:
+            if limpio and not _es_nota_flavor_o_cosmetica(limpio):
                 notas.append(limpio)
         if notas:
             clave_norm = normalizar_texto(nombre_it)
@@ -301,3 +342,57 @@ def _decodificar_habilidad_herodata(ab_dict):
         "pierces_bkb": bkb_str,
         "summary": desc_corta,
     }
+
+
+def _apretar_resumen_mecanica(texto):
+    t = re.sub(r"\s+", " ", str(texto or "").strip())
+    for pat, rep in (
+        (r"\bbecoming invulnerable\b", "invulnerable"),
+        (r"\breceiving a basic dispel\b", "basic dispel"),
+        (r"\bapplying a basic dispel\b", "basic dispel"),
+        (r"\bmovement speed\b", "MS"),
+        (r"\bdamage over time\b", "DoT"),
+        (r"\bmaximum health\b", "max HP"),
+        (r"\bmax health\b", "max HP"),
+        (r"\bmagical damage\b", "mag dmg"),
+        (r"\bphysical damage\b", "phys dmg"),
+        (r"\bfixed damage\b", "fixed dmg"),
+    ):
+        t = re.sub(pat, rep, t, flags=re.IGNORECASE)
+    return re.sub(r"\s+", " ", t).strip()
+
+
+def compactar_mecanicas_heroe(mecanicas, max_summary=110):
+    """Convierte la lista de diccionarios de habilidades en líneas compactas de 1 línea por habilidad."""
+    if not isinstance(mecanicas, list) or not mecanicas:
+        return []
+    lineas = []
+    for item in mecanicas:
+        if isinstance(item, str):
+            s = item.strip()
+            if s:
+                lineas.append(s)
+            continue
+        if not isinstance(item, dict):
+            continue
+        ability = str(item.get("ability") or "").strip()
+        if not ability:
+            continue
+        behavior = str(item.get("behavior") or "Active").strip()
+        dmg_type = str(item.get("damage_type") or "None").strip()
+        bkb = str(item.get("pierces_bkb") or "N/A").strip()
+        summary_raw = _apretar_resumen_mecanica(item.get("summary") or "")
+        if len(summary_raw) <= max_summary:
+            short_sum = summary_raw
+        else:
+            ventana = summary_raw[:max_summary]
+            corte_frase = max(ventana.rfind(". "), ventana.rfind("! "), ventana.rfind("? "))
+            if corte_frase >= 75:
+                short_sum = ventana[:corte_frase + 1].strip()
+            elif ventana.endswith((".", "!", "?")):
+                short_sum = ventana.strip()
+            else:
+                short_sum = _recortar_texto_limpio(summary_raw, max_summary, min_pc=75)
+        etiqueta = f"{ability} [{behavior} | {dmg_type} | BKB: {bkb}]"
+        lineas.append(f"{etiqueta}: {short_sum}" if short_sum else etiqueta)
+    return lineas

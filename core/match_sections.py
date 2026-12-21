@@ -1,4 +1,4 @@
-from core.cyberscore_parser import clasificar_magnitud_ventaja_oro
+import config
 from core.meta_apis import calcular_winrate_blended_heroe
 from core.patch_sync import _heroe_tocado_mayor_en_parche_letra, clasificar_heroe_en_parche_actual
 from core.stats import (
@@ -97,7 +97,10 @@ def construir_lineups_y_alerts(
             )
             w24 = int(meta_im["wins_24h"]) if meta_im.get("wins_24h") is not None else int(round((wr24_raw / 100.0) * p24))
             w7d = int(meta_im["wins_semana"]) if meta_im.get("wins_semana") is not None else int(round((wr7d_raw / 100.0) * p7d))
-            n_ref, w_ref = (p7d, w7d) if p7d > 0 else (p24, w24)
+            if (dias_blend <= 7 and p24 >= config.MIN_MUESTRA_24H_IMMORTAL) or (p7d <= 0 and p24 > 0):
+                n_ref, w_ref, wilson_ref = p24, w24, "24h"
+            else:
+                n_ref, w_ref, wilson_ref = p7d, w7d, "7d"
             hero_immortal_meta = {
                 "source": "stratz_immortal",
                 "blended_wr": wr_imm_final,
@@ -106,6 +109,7 @@ def construir_lineups_y_alerts(
                 "wr_7d": round(wr7d_raw, 2) if p7d > 0 else None,
                 "games_7d": p7d,
                 "wilson_95": wilson_ci_95(w_ref, n_ref),
+                "wilson_ref": wilson_ref,
                 "reliability": clasificar_fiabilidad(n_ref),
                 "blend_rule": criterio_blend,
             }
@@ -129,6 +133,8 @@ def construir_lineups_y_alerts(
                 "jugador": nombre_jugador,
                 "wr_base_immortal": wr_imm_final if wr_imm_final > 0 else (wr_sem_heroe or 50.0),
             }
+            if not es_fallback_opendota and wr_imm_final > 0:
+                info_cruce["wr_base_immortal_real"] = round(wr_imm_final, 1)
             (heroes_rad_info if lado == "radiant" else heroes_dire_info).append(info_cruce)
 
         eb_wr_jug = empirical_bayes_wr(wins_heroe, partidas_heroe, prior=0.50, k=12)
@@ -285,9 +291,31 @@ def construir_live_state_bloque(
         estado_rosh = "alive" if (es_rosh_vivo or roshan_respawn_val == 0) else "unknown"
         roshan_bloque = {"roshan_status": estado_rosh, "first_roshan": first_roshan_val}
 
+    aegis_holder = None
+    gem_holders = []
+    if isinstance(heroes_live_final, list):
+        for h_item in heroes_live_final:
+            if not isinstance(h_item, dict):
+                continue
+            h_nom = h_item.get("hero")
+            h_side = h_item.get("side")
+            if not h_nom or not h_side:
+                continue
+            for it_raw in (h_item.get("key_items") or []):
+                it_norm = normalizar_texto(str(it_raw or ""))
+                if it_norm == "aegisoftheimmortal" and aegis_holder is None:
+                    aegis_holder = f"{h_nom} ({h_side})"
+                elif it_norm == "gemoftruesight":
+                    label_gem = f"{h_nom} ({h_side})"
+                    if label_gem not in gem_holders:
+                        gem_holders.append(label_gem)
+
     if roshan_phase_val not in (None, "", 0, False):
         roshan_bloque["roshan_phase"] = roshan_phase_val
+    roshan_bloque["aegis_active"] = bool(aegis_holder is not None)
     objetivos_limpios["roshan"] = roshan_bloque
+    objetivos_limpios["aegis_holder"] = aegis_holder
+    objetivos_limpios["gem_holders"] = gem_holders
 
     kills_per_min = (
         round((score_kills_rad + score_kills_dire) / max(1.0, float(reloj_cs) / 60.0), 2)
@@ -299,10 +327,8 @@ def construir_live_state_bloque(
         gold_lead_bloque = {
             "radiant_diff": info_oro["diferencia_exacta_oro"],
             "leader": info_oro["equipo_con_ventaja"],
-            "summary": info_oro["lectura_rapida"],
-            "magnitude": info_oro["magnitud_ventaja"],
-            "trend_3m": info_oro["tendencia_ultimos_3_min"],
-            "trend_5m": info_oro["trend_5m"],
+            "trend_3m_radiant_diff": info_oro.get("trend_3m_diff"),
+            "trend_5m_radiant_diff": info_oro.get("trend_5m_diff"),
             "checkpoints": info_oro["checkpoints"],
             "peak_radiant": info_oro["peak_radiant"],
             "peak_dire": info_oro["peak_dire"],
@@ -318,33 +344,59 @@ def construir_live_state_bloque(
 
     team_totals_steam = None
     team_totals_live = None
+    buyback_summary = None
     if isinstance(heroes_live_final, list) and len(heroes_live_final) > 0:
         rad_nw = sum(int(h.get("nw") or 0) for h in heroes_live_final if h.get("side") == "Radiant")
         dir_nw = sum(int(h.get("nw") or 0) for h in heroes_live_final if h.get("side") == "Dire")
+        rad_cores = [h for h in heroes_live_final if h.get("side") == "Radiant" and h.get("pos") in (1, 2, 3)]
+        dir_cores = [h for h in heroes_live_final if h.get("side") == "Dire" and h.get("pos") in (1, 2, 3)]
+        rad_core_nw = sum(int(h.get("nw") or 0) for h in rad_cores)
+        dir_core_nw = sum(int(h.get("nw") or 0) for h in dir_cores)
+        has_core_nw = bool(rad_cores and dir_cores and (rad_core_nw > 0 or dir_core_nw > 0))
         rad_lvl = sum(int(h.get("lvl") or 0) for h in heroes_live_final if h.get("side") == "Radiant")
         dir_lvl = sum(int(h.get("lvl") or 0) for h in heroes_live_final if h.get("side") == "Dire")
         rad_xp = sum(int(h.get("xp") or 0) for h in heroes_live_final if h.get("side") == "Radiant")
         dir_xp = sum(int(h.get("xp") or 0) for h in heroes_live_final if h.get("side") == "Dire")
 
+        tiene_bb_data = any(isinstance(h.get("buyback_ready"), bool) for h in heroes_live_final if isinstance(h, dict))
+        if tiene_bb_data:
+            dead_no_bb = []
+            for h_bb in heroes_live_final:
+                if not isinstance(h_bb, dict):
+                    continue
+                resp_val = int(h_bb.get("respawn_sec") or 0)
+                if resp_val > 0 and h_bb.get("buyback_ready") is False:
+                    dead_no_bb.append({
+                        "hero": h_bb.get("hero"),
+                        "side": h_bb.get("side"),
+                        "pos": h_bb.get("pos"),
+                        "respawn_sec": resp_val,
+                    })
+            buyback_summary = {
+                "radiant_core_bb_ready": sum(1 for h in rad_cores if h.get("buyback_ready") is True),
+                "dire_core_bb_ready": sum(1 for h in dir_cores if h.get("buyback_ready") is True),
+                "radiant_total_bb_ready": sum(1 for h in heroes_live_final if h.get("side") == "Radiant" and h.get("buyback_ready") is True),
+                "dire_total_bb_ready": sum(1 for h in heroes_live_final if h.get("side") == "Dire" and h.get("buyback_ready") is True),
+                "dead_heroes_no_bb": dead_no_bb,
+            }
+        else:
+            buyback_summary = {
+                "radiant_core_bb_ready": None,
+                "dire_core_bb_ready": None,
+                "radiant_total_bb_ready": None,
+                "dire_total_bb_ready": None,
+                "dead_heroes_no_bb": [],
+            }
+
         if rad_nw > 0 and dir_nw > 0:
             nw_diff_fb = rad_nw - dir_nw
             if gold_lead_bloque is None or (gold_lead_bloque["radiant_diff"] == 0 and not info_oro.get("has_curve")):
-                if nw_diff_fb != 0:
-                    abs_nw_fb = abs(nw_diff_fb)
-                    equipo_ventaja_fb = nombre_rad if nw_diff_fb > 0 else nombre_dire
-                    summary_fb = f"+{abs_nw_fb:,} de oro a favor de {equipo_ventaja_fb}"
-                    mag_fb = clasificar_magnitud_ventaja_oro(abs_nw_fb)
-                else:
-                    equipo_ventaja_fb = "Empate"
-                    summary_fb = "Empate de oro (0)"
-                    mag_fb = "Neutral"
+                equipo_ventaja_fb = nombre_rad if nw_diff_fb > 0 else (nombre_dire if nw_diff_fb < 0 else "Empate")
                 gold_lead_bloque = {
                     "radiant_diff": nw_diff_fb,
                     "leader": equipo_ventaja_fb,
-                    "summary": summary_fb,
-                    "magnitude": mag_fb,
-                    "trend_3m": "Sin datos de tendencia",
-                    "trend_5m": "Sin datos de tendencia",
+                    "trend_3m_radiant_diff": None,
+                    "trend_5m_radiant_diff": None,
                     "checkpoints": {},
                     "peak_radiant": None,
                     "peak_dire": None,
@@ -383,6 +435,10 @@ def construir_live_state_bloque(
                     "radiant_total_lvl": rad_lvl, "dire_total_lvl": dir_lvl, "lvl_diff_radiant": rad_lvl - dir_lvl,
                     "steam_kills": {"radiant": _kills_lado_fb("Radiant", "radiant"), "dire": _kills_lado_fb("Dire", "dire")},
                 }
+            if has_core_nw:
+                team_totals_steam["radiant_core_nw"] = rad_core_nw
+                team_totals_steam["dire_core_nw"] = dir_core_nw
+                team_totals_steam["core_nw_diff_radiant"] = rad_core_nw - dir_core_nw
             if rad_xp > 0 or dir_xp > 0:
                 team_totals_steam["radiant_xp"] = rad_xp
                 team_totals_steam["dire_xp"] = dir_xp
@@ -392,6 +448,10 @@ def construir_live_state_bloque(
                 "source": live_players_source,
                 "radiant_nw": rad_nw, "dire_nw": dir_nw, "nw_diff_radiant": rad_nw - dir_nw,
             }
+            if has_core_nw:
+                team_totals_live["radiant_core_nw"] = rad_core_nw
+                team_totals_live["dire_core_nw"] = dir_core_nw
+                team_totals_live["core_nw_diff_radiant"] = rad_core_nw - dir_core_nw
             if rad_lvl > 0 or dir_lvl > 0:
                 team_totals_live["radiant_total_lvl"] = rad_lvl
                 team_totals_live["dire_total_lvl"] = dir_lvl
@@ -407,6 +467,7 @@ def construir_live_state_bloque(
         "kills_per_min": kills_per_min, "gold_lead": gold_lead_bloque,
         "structures": estructuras_vivo, "objectives": objetivos_limpios,
         "nw_distribution": nw_dist_final, "heroes_live": heroes_live_final,
+        "buyback_summary": buyback_summary,
     }
     if delayed_snap_final is not None:
         live_state["steam_delayed_snapshot"] = delayed_snap_final
