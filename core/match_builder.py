@@ -1,3 +1,4 @@
+from datetime import datetime, timezone
 import re
 import statistics
 
@@ -6,6 +7,7 @@ from core import meta_apis, patch_sync
 from core.cyberscore_parser import (
     _enriquecer_match_con_cyberscore_statistics,
     _es_valor_etapa_torneo_ui,
+    _sanitizar_sin_cuotas_ni_win_chance,
     decodificar_estructuras_en_vivo,
     es_diccionario_traduccion_ui,
     extraer_curva_xp_cyberscore,
@@ -111,9 +113,13 @@ def estructurar_datos_para_apuestas(match, meta_immortal, meta_pro, serie_manual
 
     raw_ach = match.get("achievements")
     objetivos_limpios = {}
+    _ach_whitelist = {
+        "first_10kills", "first_building_kill", "first_roshan",
+        "first_tower", "first_barracks", "first_aegis",
+    }
     if isinstance(raw_ach, dict) and not es_diccionario_traduccion_ui(raw_ach):
         for k_ach, v_ach in raw_ach.items():
-            if "first_blood" in str(k_ach).lower():
+            if str(k_ach).strip().lower() not in _ach_whitelist:
                 continue
             if v_ach == "radiant":
                 objetivos_limpios[k_ach] = f"{nombre_rad} (Radiant)"
@@ -247,10 +253,21 @@ def estructurar_datos_para_apuestas(match, meta_immortal, meta_pro, serie_manual
         med = statistics.median(ranks)
         return int(med) if float(med).is_integer() else round(float(med), 1)
 
+    def _formatear_season_record(team_dict):
+        w_raw = team_dict.get("win_count")
+        l_raw = team_dict.get("lose_count")
+        wr_raw = team_dict.get("winrate")
+        w_val = int(w_raw or 0) if not isinstance(w_raw, bool) else 0
+        l_val = int(l_raw or 0) if not isinstance(l_raw, bool) else 0
+        wr_val = wr_raw if (wr_raw is not None and not isinstance(wr_raw, bool)) else 0
+        if (w_val + l_val) == 0 and (wr_raw is None or wr_val == 0):
+            return None
+        return f"{wr_val}% ({w_val}W - {l_val}L)"
+
     teams_json = [
         {
             "team_name": nombre_rad, "side": "Radiant",
-            "season_record": f"{team_radiant.get('winrate', 0)}% ({team_radiant.get('win_count', 0)}W - {team_radiant.get('lose_count', 0)}L)",
+            "season_record": _formatear_season_record(team_radiant),
             "avg_leaderboard_rank": _promedio_rank_equipo("radiant", team_radiant),
             "median_leaderboard_rank": _mediana_rank_equipo("radiant", team_radiant),
             "recent_form": limpiar_y_resumir_historial(rad_rows, id_rad, nombre_rad, estado_patch_ef),
@@ -258,7 +275,7 @@ def estructurar_datos_para_apuestas(match, meta_immortal, meta_pro, serie_manual
         },
         {
             "team_name": nombre_dire, "side": "Dire",
-            "season_record": f"{team_dire.get('winrate', 0)}% ({team_dire.get('win_count', 0)}W - {team_dire.get('lose_count', 0)}L)",
+            "season_record": _formatear_season_record(team_dire),
             "avg_leaderboard_rank": _promedio_rank_equipo("dire", team_dire),
             "median_leaderboard_rank": _mediana_rank_equipo("dire", team_dire),
             "recent_form": limpiar_y_resumir_historial(dire_rows, id_dire, nombre_dire, estado_patch_ef),
@@ -313,10 +330,16 @@ def estructurar_datos_para_apuestas(match, meta_immortal, meta_pro, serie_manual
     )
     if live_players_source == "cyberscore_live" and heroes_con_items_reales >= 6:
         live_players_source = "cyberscore_live_plus"
+    steam_live_status_raw = steam_info.get("steam_live_status", "unavailable")
     if live_players_source in ("steam_synced", "cyberscore_live_plus") or heroes_con_items_reales >= 6:
         delayed_snap_final = None
+        if steam_live_status_raw == "delayed_snapshot" and live_players_source == "cyberscore_live_plus":
+            steam_live_status_final = "superseded_by_cyberscore_live_plus"
+        else:
+            steam_live_status_final = steam_live_status_raw
     else:
         delayed_snap_final = steam_info.get("steam_delayed_snapshot")
+        steam_live_status_final = steam_live_status_raw
     xp_info = extraer_curva_xp_cyberscore(match, nombre_rad, nombre_dire)
 
     gold_diff_pre = int(info_oro.get("diferencia_exacta_oro") or 0)
@@ -327,18 +350,27 @@ def estructurar_datos_para_apuestas(match, meta_immortal, meta_pro, serie_manual
             gold_diff_pre = r_nw_pre - d_nw_pre
 
     es_pre_horn_inactivo = (
-        reloj_cs is not None and reloj_cs < 0
+        reloj_cs is not None and reloj_cs <= 0
         and (score_kills_rad + score_kills_dire) == 0 and abs(gold_diff_pre) < 500
     )
     status_match = str(match.get("status") or "").strip().lower()
     estados_live_validos = {"online", "ended", "ended_series", "pause", "pause_in_match"}
+    tiene_torre_caida = (
+        isinstance(match.get("towers_state"), list)
+        and len(match.get("towers_state")) > 0
+        and isinstance(match["towers_state"][-1], dict)
+        and (
+            "0" in str(match["towers_state"][-1].get("value_radiant") or "")
+            or "0" in str(match["towers_state"][-1].get("value_dire") or "")
+        )
+    )
     tiene_actividad_en_vivo = (
         (reloj_cs is not None and reloj_cs > 0)
         or (score_kills_rad + score_kills_dire) > 0
         or abs(gold_diff_pre) >= 500
         or (not es_pre_horn_inactivo and heroes_live_final is not None)
         or (not es_pre_horn_inactivo and delayed_snap_final is not None)
-        or (isinstance(match.get("towers_state"), list) and len(match.get("towers_state")) > 0 and status_match in {"online", "pause", "pause_in_match"})
+        or (tiene_torre_caida and status_match in {"online", "pause", "pause_in_match"})
     )
     if es_pre_horn_inactivo:
         es_modo_live, mode_str = False, "pre_match_post_draft"
@@ -372,10 +404,37 @@ def estructurar_datos_para_apuestas(match, meta_immortal, meta_pro, serie_manual
         heroes_rad_info + heroes_dire_info, estado_patch_ef, live_key_items=live_key_items, log_cb=log_cb
     )
 
+    missing_signals = []
+    if pick_order_source == "unavailable":
+        missing_signals.append("pick_order")
+    if draft_matchups_stratz is None:
+        missing_signals.append("draft_matchups_stratz")
+    if all(j.get("hero_immortal_meta") is None for j in (lineup_por_lado["radiant"] + lineup_por_lado["dire"])):
+        missing_signals.append("hero_immortal_meta")
+    if live_state is not None:
+        if "xp_lead" not in live_state:
+            missing_signals.append("xp_lead")
+        if live_state.get("gold_lead") is None:
+            missing_signals.append("gold_lead")
+        hl_check = live_state.get("heroes_live")
+        if not isinstance(hl_check, list) or not hl_check:
+            missing_signals.append("heroes_live")
+        else:
+            if not any(("lh" in h or "dn" in h) for h in hl_check if isinstance(h, dict)):
+                missing_signals.append("lh_dn")
+            if not any("xpm" in h for h in hl_check if isinstance(h, dict)):
+                missing_signals.append("xpm")
+            if not any("ult_ready" in h for h in hl_check if isinstance(h, dict)):
+                missing_signals.append("ult_ready")
+            if not any(bool(h.get("key_items")) for h in hl_check if isinstance(h, dict)):
+                missing_signals.append("key_items")
+
     etapa_torneo_raw = match.get("tournament_stage")
     etapa_torneo_limpia = None if _es_valor_etapa_torneo_ui(etapa_torneo_raw) else etapa_torneo_raw
 
     meta_context = {
+        "schema_version": config.PAYLOAD_SCHEMA_VERSION,
+        "extracted_at_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "id_numerico": match.get("id"),
         "titulo": match.get("title") or f"{nombre_rad} vs {nombre_dire}",
         "torneo": nombre_torneo,
@@ -391,14 +450,15 @@ def estructurar_datos_para_apuestas(match, meta_immortal, meta_pro, serie_manual
         "major_patch_age_days": dias_major_act,
         "patch_regime": estado_patch_ef["patch_regime"],
         "mode": mode_str,
-        "feed_delay_sec": steam_info["feed_delay_sec"] if live_players_source == "steam_synced" else 0,
-        "steam_live_status": steam_info.get("steam_live_status", "unavailable"),
+        "feed_delay_sec": steam_info.get("feed_delay_sec") if live_players_source == "steam_synced" else None,
+        "steam_live_status": steam_live_status_final,
         "tier_integrity_flag": tier_integrity_flag,
+        "missing_signals": missing_signals,
     }
     if live_players_source:
         meta_context["live_players_source"] = live_players_source
 
-    payload_ciego = {
+    payload_ciego = _sanitizar_sin_cuotas_ni_win_chance({
         "meta_context": meta_context,
         "stat_alerts": stat_alerts,
         "series_maps_breakdown": desglose_mapas,
@@ -412,7 +472,7 @@ def estructurar_datos_para_apuestas(match, meta_immortal, meta_pro, serie_manual
         },
         "teams": teams_json,
         "live_state": live_state,
-    }
+    })
 
     contexto_privado = {
         "equipo_radiant": nombre_rad,
@@ -420,12 +480,12 @@ def estructurar_datos_para_apuestas(match, meta_immortal, meta_pro, serie_manual
         "resumen_cuotas_mercado": resumen_cuotas,
         "minuto_partida": tiempo_str,
         "kills_str": f"{score_kills_rad} - {score_kills_dire}",
-        "gold_summary": live_state["gold_lead"]["summary"] if live_state else info_oro["lectura_rapida"],
+        "gold_summary": (live_state.get("gold_lead") or {}).get("summary") if live_state else info_oro.get("lectura_rapida"),
         "live_players_source": live_players_source,
         "steam_matched": steam_info.get("matched_game", False),
         "steam_synced": live_players_source == "steam_synced",
         "steam_delay_sec": steam_info.get("steam_delay_sec"),
-        "steam_live_status": steam_info.get("steam_live_status", "unavailable"),
+        "steam_live_status": steam_live_status_final,
         "steam_snapshot_type": delayed_snap_final.get("snapshot_type") if isinstance(delayed_snap_final, dict) else None,
         "stratz_pub_deltas_resumen": stratz_pub_resumen,
     }

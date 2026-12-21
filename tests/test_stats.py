@@ -11,6 +11,7 @@ class TestStats(unittest.TestCase):
         ci = stats.wilson_ci_95(35, 49)
         self.assertEqual(len(ci), 2)
         self.assertTrue(55.0 < ci[0] < ci[1] < 85.0)
+        self.assertIsNone(stats.wilson_ci_95(0, 0))
         self.assertEqual(stats.clasificar_fiabilidad(4), "NO_FIABLE")
         self.assertEqual(stats.clasificar_fiabilidad(15), "BAJA")
         self.assertEqual(stats.clasificar_fiabilidad(30), "MODERADA")
@@ -74,6 +75,41 @@ class TestStats(unittest.TestCase):
         self.assertEqual(res["n"], 1)
         self.assertEqual(res["record"], "1W - 0L")
         self.assertEqual(res["current_cycle_n"], 1)
+        self.assertEqual(res["reliability"], "NO_FIABLE")
+        self.assertIsInstance(res["wilson_95"], list)
+        self.assertEqual(len(res["wilson_95"]), 2)
+
+    def test_limpiar_y_resumir_historial_omite_winner_none_y_vacio(self):
+        vacio = stats.limpiar_y_resumir_historial([], 1, "Team A")
+        self.assertIsNone(vacio["wilson_95"])
+        self.assertEqual(vacio["reliability"], "NO_FIABLE")
+
+        now = datetime.now(timezone.utc).isoformat()
+        partidas = [
+            {
+                "id": 2001,
+                "team_radiant_id": 1,
+                "team_radiant": {"id": 1, "name": "Team A"},
+                "team_dire": {"id": 2, "name": "Team B"},
+                "winner": None,
+                "score_team_radiant": 0,
+                "score_team_dire": 0,
+                "start_time": now,
+            },
+            {
+                "id": 2002,
+                "team_radiant_id": 1,
+                "team_radiant": {"id": 1, "name": "Team A"},
+                "team_dire": {"id": 2, "name": "Team B"},
+                "winner": "radiant",
+                "score_team_radiant": 20,
+                "score_team_dire": 10,
+                "start_time": now,
+            },
+        ]
+        res = stats.limpiar_y_resumir_historial(partidas, 1, "Team A")
+        self.assertEqual(res["n"], 1)
+        self.assertEqual(res["record"], "1W - 0L")
 
 
 if __name__ == "__main__":

@@ -57,7 +57,7 @@ flowchart LR
 
 El pipeline (`core/` y `browser/`) unifica datos procedentes de cinco fuentes heterogéneas en un mismo modelo estructurado:
 
-- **Stratz GraphQL (`core/meta_apis.py`, `core/draft_matchups.py`, `core/matchups_fetchers.py`):** consulta estadísticas de bracket Immortal (`winDay` y `winWeek`) y matrices de cruces `vs`/`with` en `DIVINE_IMMORTAL` con cálculo de sinergia relativa, caché en memoria y reintentos ante códigos HTTP `429`/`5xx`.
+- **Stratz GraphQL (`core/meta_apis.py`, `core/draft_matchups.py`, `core/matchups_fetchers.py`):** con `CONSULTAR_META_IMMORTAL_STRATZ = True`, consulta estadísticas públicas Immortal (`winDay` 24h y `winWeek` 7d) con reintentos ante `429`/`5xx`, exponiendo `hero_immortal_meta` en `teams[].lineup[]` (`blended_wr`, `wr_24h`, `games_24h`, `wr_7d`, `games_7d`, `wilson_95`, `reliability`, `blend_rule`). Para los cruces `vs`/`with` en `DIVINE_IMMORTAL`, `construir_draft_matchups_stratz` reutiliza los reintentos por lote, respeta `MIN_MUESTRA_MATCHUP` y aplica respaldo automático en OpenDota (`/api/heroes/{id}/matchups`). La bandera `CONSULTAR_MATCHUPS_PUBS_STRATZ = False` permanece independiente y controla únicamente `key_deltas` legados por héroe.
 - **OpenDota API (`core/meta_apis.py`, `core/patch_sync_helpers.py`):** aporta volumen competitivo de torneos profesionales (`heroStats`), respaldos de cruces por héroe y catálogo histórico de parches.
 - **Valve Datafeeds (`core/patch_sync.py`, `core/patch_notes_utils.py`, `core/patch_grounding.py`):** sincroniza notas del ciclo vigente (`patchnoteslist`, `patchnotes`), listas de héroes/ítems y fichas mecánicas (`herodata`), clasificando cada héroe según la magnitud de cambios (`untouched`, `minor_touch`, `moderate_touch`, `major_rework_or_shift`) y el régimen temporal del parche (`EARLY_MAJOR_CHAOS`, `POST_LETTER_TRANSITION`, `SETTLED_META`).
 - **Steam Web API (`core/steam_live.py`):** consume `IDOTA2Match_570/GetLiveLeagueGames/v1/`, empareja partidas por identidad de equipo o conjunto de héroes (detectando lados invertidos) y aplica una política explícita para la ventana de retraso de DotaTV:
@@ -79,12 +79,12 @@ El pipeline (`core/` y `browser/`) unifica datos procedentes de cinco fuentes he
 - **Estadística de muestras y parches (`core/stats.py`):** implementa regularización *Empirical Bayes* (`empirical_bayes_wr`), intervalos de confianza de Wilson al 95% (`wilson_ci_95`), umbrales de fiabilidad muestral (`NO_FIABLE`, `BAJA`, `MODERADA`, `SOLIDA`), ponderación dinámica *Blended Winrate* (`winDay` vs. `winWeek`) según la antigüedad del parche y filtrado de historiales por ciclo de parche mayor.
 - **Series temporales y consolidación (`core/cyberscore_telemetry.py`, `core/cyberscore_pick_merge.py`, `core/cyberscore_players.py`):** calcula pendientes de oro y experiencia en ventanas de 3 y 5 minutos, puntos de control cada 5 minutos y picos máximos por bando. Filtra diccionarios de traducción i18n de la UI, fusiona registros parciales de jugadores preservando invariantes monotónicos y elimina campos en cero sintéticos cuando no existe telemetría real para esa fase de partida.
 - **Decodificación por bitmask (`core/cyberscore_structures.py`):** decodifica máscaras binarias de 11 bits para torres y 6 bits para barracas validando la orientación MSB/LSB frente a invariantes físicos del motor de Dota 2 (`_violaciones_invariante_torres`, p. ej. jerarquía T1/T2/T3 y estado de T4).
-- **Aislamiento de esquemas JSON (`core/match_builder.py`, `core/cyberscore_telemetry.py`):** `_sanitizar_sin_cuotas_ni_win_chance` depura recursivamente diccionarios y series temporales para generar un `payload_ciego` persistido en `analisis/` libre de campos externos precalculados (`odds`, `cuota`, `bookmaker`, `win_chance`, `first_blood`), separándolo de `contexto_privado`, que permanece solo en memoria.
+- **Aislamiento de esquemas JSON (`core/match_builder.py`, `core/cyberscore_telemetry.py`):** `_sanitizar_sin_cuotas_ni_win_chance` aplica una barrera final recursiva sobre `payload_ciego` persistido en `analisis/` libre de claves prohibidas (`win_chance`, `winchance`, `odds`, `cuota`, `bookmaker`, `first_blood`, `firstblood`, `implied`, `devig`, `moneyline`, `favorite`), junto con whitelist explícita en `achievements`, separándolo de `contexto_privado`, que permanece solo en memoria. Además, `meta_context` expone `schema_version` (`2.1.0`), `extracted_at_utc`, `missing_signals`, `feed_delay_sec` (`null` si no es `steam_synced`) y `steam_live_status: "superseded_by_cyberscore_live_plus"` cuando `cyberscore_live_plus` reemplaza un snapshot diferido (omitiendo `steam_delayed_snapshot: null`).
 
 ### 4. Calidad, seguridad y pruebas
 
 - **Protección contra *path traversal* (`web/service.py`):** `_resolver_ruta_json_segura` restringe la lectura histórica en `/api/matches/load/{filename}` mediante regex estricta (`^[A-Za-z0-9._\-]+\.json$`), rechazo explícito de `/`, `\` y `..`, y verificación de prefijo canónico con `os.path.realpath` y `os.path.commonpath`.
-- **Suite de pruebas (`tests/`):** 44 pruebas unitarias y de integración con `unittest` que cubren estadística y devig, sincronización de parches, parser e i18n, política de retraso de Steam (`1080 s`), construcción del payload con auditoría recursiva de claves prohibidas (`find_prohibited_keys_recursive`), endpoints FastAPI, reentrancia de `BRAVE_LOCK` y consistencia de IDs entre HTML y JS.
+- **Suite de pruebas (`tests/`):** 58 pruebas unitarias y de integración con `unittest` que cubren estadística y devig (incluyendo `wilson_ci_95(0, 0) -> None` y filtrado de `winner=None`), sincronización de parches, parser e i18n, fusión no monotónica de `networth` y listas de igual longitud, curvas de oro con signo sin `team`, política de retraso de Steam (`1080 s`), `QUERY_STRATZ_IMMORTAL` y fallback OpenDota en matchups, Roshan countdown, construcción del payload con auditoría recursiva de claves prohibidas (`find_prohibited_keys_recursive`), endpoints FastAPI, reentrancia de `BRAVE_LOCK` y consistencia de IDs entre HTML y JS.
 
 ## Estructura del proyecto
 
@@ -93,7 +93,7 @@ El pipeline (`core/` y `browser/`) unifica datos procedentes de cinco fuentes he
 ├── assets/                     # Icono SVG de la aplicación
 ├── browser/                    # Gestión de Brave (Selenium/CDP) e interceptores JS
 ├── core/                       # APIs externas, parches, parser, estadística y match builder
-├── tests/                      # Suite de 44 pruebas unitarias e integración (unittest)
+├── tests/                      # Suite de 58 pruebas unitarias e integración (unittest)
 ├── web/                        # Servidor FastAPI, AppState, MatchWatcher y frontend estático
 ├── config.py                   # Carga de .env, rutas relativas a PROJECT_ROOT y constantes
 ├── run_web.py                  # Punto de entrada HTTP (FastAPI / Uvicorn)
@@ -178,7 +178,7 @@ Flags disponibles: `--host`, `--port`, `--no-browser`, `--no-preload`.
 PYTHONDONTWRITEBYTECODE=1 .venv/bin/python -B -m unittest discover -s tests -v
 ```
 
-La suite ejecuta 44 pruebas en total; la prueba de paridad histórica en `tests/test_match_builder.py` se omite automáticamente con `skipTest` cuando no está presente el script de referencia heredado fuera del repositorio.
+La suite ejecuta 58 pruebas en total; la prueba de paridad histórica en `tests/test_match_builder.py` se omite automáticamente con `skipTest` cuando no está presente el script de referencia heredado fuera del repositorio.
 
 ## Licencia
 

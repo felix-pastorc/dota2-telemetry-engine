@@ -295,7 +295,10 @@ def build_base_match_dict(picks, match_id=193749):
 
 
 def find_prohibited_keys_recursive(obj, path="root"):
-    prohibited = ("win_chance", "winchance", "odds", "cuota", "bookmaker", "first_blood")
+    prohibited = (
+        "win_chance", "winchance", "odds", "cuota", "bookmaker",
+        "first_blood", "firstblood", "implied", "devig", "moneyline", "favorite",
+    )
     hits = []
     if isinstance(obj, dict):
         for k, v in obj.items():

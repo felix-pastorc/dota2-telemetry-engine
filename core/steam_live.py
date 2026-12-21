@@ -89,7 +89,7 @@ def enriquecer_con_steam_live(match, reloj_cs, heroes_rad_info, heroes_dire_info
     - omitted_dotatv_delay: delay > 1080s
     """
     resultado = {
-        "feed_delay_sec": 0,
+        "feed_delay_sec": None,
         "steam_delay_sec": None,
         "steam_live_status": "unavailable",
         "heroes_live": None,
@@ -308,7 +308,7 @@ def enriquecer_con_steam_live(match, reloj_cs, heroes_rad_info, heroes_dire_info
     elif 120.0 < (reloj_cs_f - reloj_steam) <= 1080.0:
         modo_tiempo = "delayed_snapshot"
     else:
-        resultado["feed_delay_sec"] = 0
+        resultado["feed_delay_sec"] = None
         resultado["steam_live_status"] = "omitted_dotatv_delay"
         return resultado
 
@@ -411,7 +411,7 @@ def enriquecer_con_steam_live(match, reloj_cs, heroes_rad_info, heroes_dire_info
         return resultado
 
     if reloj_steam < 240.0:
-        resultado["feed_delay_sec"] = 0
+        resultado["feed_delay_sec"] = None
         resultado["steam_live_status"] = "too_early_snapshot"
         resultado["steam_delayed_snapshot"] = None
         return resultado
@@ -452,7 +452,7 @@ def enriquecer_con_steam_live(match, reloj_cs, heroes_rad_info, heroes_dire_info
         entrada_snap["completed_items"] = completed_items
         confirmed_builds.append(entrada_snap)
 
-    resultado["feed_delay_sec"] = 0
+    resultado["feed_delay_sec"] = None
     resultado["steam_live_status"] = "delayed_snapshot"
     resultado["steam_delayed_snapshot"] = {
         "snapshot_type": snapshot_type,

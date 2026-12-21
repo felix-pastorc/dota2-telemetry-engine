@@ -22,10 +22,10 @@ def empirical_bayes_wr(wins, games, prior=0.50, k=12):
 
 
 def wilson_ci_95(wins, games):
-    """Calcula el intervalo de confianza de Wilson al 95% en porcentaje [low, high]."""
+    """Calcula el intervalo de confianza de Wilson al 95% en porcentaje [low, high], o None si n <= 0."""
     n = max(0, int(games or 0))
     if n <= 0:
-        return [0.0, 0.0]
+        return None
     w = max(0.0, min(float(n), float(wins or 0)))
     p = w / float(n)
     z = 1.959963984540054
@@ -346,6 +346,8 @@ def limpiar_y_resumir_historial(
             "record": "0W - 0L",
             "n": 0,
             "eb_wr": 50.0,
+            "wilson_95": None,
+            "reliability": "NO_FIABLE",
             "current_cycle_record": "0W - 0L",
             "current_cycle_n": 0,
             "current_cycle_eb_wr": 50.0,
@@ -407,8 +409,10 @@ def limpiar_y_resumir_historial(
         if es_empate:
             equipo_ganador_nom = "Empate"
             res_codigo = "D"
+        elif ganador_lado not in ("radiant", "dire"):
+            continue
         else:
-            equipo_ganador_nom = nom_rad if ganador_lado == "radiant" else (nom_dire if ganador_lado == "dire" else str(ganador_lado))
+            equipo_ganador_nom = nom_rad if ganador_lado == "radiant" else nom_dire
             gano_equipo = (fue_radiant and ganador_lado == "radiant") or (not fue_radiant and ganador_lado == "dire")
             res_codigo = "W" if gano_equipo else "L"
 
@@ -482,12 +486,12 @@ def limpiar_y_resumir_historial(
     record_str = f"{victorias}W - {empates}D - {derrotas}L" if empates > 0 else f"{victorias}W - {derrotas}L"
     record_act_str = f"{vic_act}W - {emp_act}D - {der_act}L" if emp_act > 0 else f"{vic_act}W - {der_act}L"
 
-    _ = wilson_ci_95(puntos_tot, total)
-    _ = clasificar_fiabilidad(total)
     return {
         "record": record_str,
         "n": total,
         "eb_wr": empirical_bayes_wr(puntos_tot, total, prior=0.50, k=20),
+        "wilson_95": wilson_ci_95(puntos_tot, total),
+        "reliability": clasificar_fiabilidad(total),
         "current_cycle_record": record_act_str,
         "current_cycle_n": n_act,
         "current_cycle_eb_wr": empirical_bayes_wr(puntos_act, n_act, prior=0.50, k=20),

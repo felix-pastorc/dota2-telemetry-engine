@@ -8,6 +8,7 @@ from core import patch_sync
 from core.logger import emit_log
 from core.stats import (
     _formatear_segundos_mmss,
+    _parsear_tiempo_mmss_o_seg,
     calcular_prob_power_devig,
     estimar_cuota_mapa,
     extraer_par_cuotas_alineado,
@@ -52,8 +53,13 @@ def resolver_serie_y_mapas(match, id_rad, id_dire, nombre_rad, nombre_dire, seri
         m_winner = rel.get("winner")
         r_id = str(rel.get("team_radiant_id") or "")
         d_id = str(rel.get("team_dire_id") or "")
-        s_r = rel.get("score_team_radiant", 0)
-        s_d = rel.get("score_team_dire", 0)
+        s_r_raw = rel.get("score_team_radiant")
+        s_d_raw = rel.get("score_team_dire")
+        m_status_low = str(m_status or "").strip().lower()
+        if m_status_low in ("not_started", "upcoming", "scheduled") or (s_r_raw is None and s_d_raw is None):
+            marcador_kills_rel = None
+        else:
+            marcador_kills_rel = f"{int(s_r_raw or 0)} - {int(s_d_raw or 0)}"
 
         nom_r_mapa = nombre_rad if r_id == id_rad_str else (nombre_dire if r_id == id_dire_str else "Radiant")
         nom_d_mapa = nombre_dire if d_id == id_dire_str else (nombre_rad if d_id == id_rad_str else "Dire")
@@ -78,7 +84,7 @@ def resolver_serie_y_mapas(match, id_rad, id_dire, nombre_rad, nombre_dire, seri
             "estado": m_status,
             "radiant_en_mapa": nom_r_mapa,
             "dire_en_mapa": nom_d_mapa,
-            "marcador_kills": f"{s_r} - {s_d}",
+            "marcador_kills": marcador_kills_rel,
             "ganador_mapa": ganador_nombre,
         }
 
@@ -92,8 +98,11 @@ def resolver_serie_y_mapas(match, id_rad, id_dire, nombre_rad, nombre_dire, seri
                     break
             if dur_seg is None and isinstance(rel.get("networth"), list) and rel["networth"]:
                 ult_nw = rel["networth"][-1]
-                if isinstance(ult_nw, dict) and isinstance(ult_nw.get("time"), (int, float)) and ult_nw["time"] > 0:
-                    dur_seg = int(ult_nw["time"])
+                if isinstance(ult_nw, dict):
+                    t_nw_raw = ult_nw.get("timeSeconds") if ult_nw.get("timeSeconds") is not None else ult_nw.get("time")
+                    t_nw_seg = _parsear_tiempo_mmss_o_seg(t_nw_raw)
+                    if t_nw_seg is not None and t_nw_seg > 0:
+                        dur_seg = int(t_nw_seg)
             if dur_seg and dur_seg > 0:
                 mapa_item["duracion"] = _formatear_segundos_mmss(dur_seg)
 
@@ -146,8 +155,10 @@ def resolver_serie_y_mapas(match, id_rad, id_dire, nombre_rad, nombre_dire, seri
                                 prev_meta = prev_json.get("meta_context") if isinstance(prev_json.get("meta_context"), dict) else {}
                                 prev_ls = prev_json.get("live_state") if isinstance(prev_json.get("live_state"), dict) else {}
                                 prev_gt = str(prev_ls.get("game_time") or "").strip()
-                                if prev_meta.get("mode") == "ended" and re.fullmatch(r"\d+:\d{2}", prev_gt):
+                                if re.fullmatch(r"\d+:\d{2}", prev_gt):
                                     mapa_item["duracion"] = prev_gt
+                                    if prev_meta.get("mode") != "ended":
+                                        mapa_item["duracion_fuente"] = "ultimo_snapshot_live"
                 except Exception:
                     pass
 

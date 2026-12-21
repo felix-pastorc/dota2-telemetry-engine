@@ -84,7 +84,11 @@ WEB_PORT = int((os.environ.get("WEB_PORT") or "8050").strip() or "8050")
 TIEMPO_EXPIRACION_META_SEG = 10800  # 3 horas
 MIN_MUESTRA_MATCHUP = 120           # Muestra mínima de partidas en Immortal para validar un cruce
 MIN_MUESTRA_24H_IMMORTAL = 150      # Muestra mínima diaria (24h) para aplicar blended winrate completo
+# Habilita QUERY_STRATZ_IMMORTAL (winDay 24h + winWeek 7d) en obtener_meta_ranked_immortal para hero_immortal_meta.
+CONSULTAR_META_IMMORTAL_STRATZ = True
+# Independiente de la meta Immortal: controla solo key_deltas legados por héroe (calcular_key_deltas_draft).
 CONSULTAR_MATCHUPS_PUBS_STRATZ = False
+PAYLOAD_SCHEMA_VERSION = "2.1.0"
 
 QUERY_STRATZ_IMMORTAL = """
 query GetImmortalMeta {
@@ -173,11 +177,16 @@ CYBERSCORE_ITEMS_MENORES_IGNORAR = {
     "Branches", "Town Portal Scroll", "Observer Ward", "Sentry Ward",
     "Observer and Sentry Wards", "Smoke of Deceit", "Dust of Appearance",
     "Blood Grenade", "Infused Raindrop", "Infused Raindrops", "Wind Lace",
-    "Boots of Speed", "Fluffy Hat", "Healing Lotus", "Great Healing Lotus",
+    "Boots of Speed", "Boots", "Fluffy Hat", "Healing Lotus", "Great Healing Lotus",
     "Greater Healing Lotus", "Circlet", "Gauntlets of Strength",
     "Slippers of Agility", "Mantle of Intelligence", "Ring of Protection",
     "Sage's Mask", "Ring of Regen", "Blight Stone", "Orb of Venom",
-    "Orb of Frost", "Orb of Blight",
+    "Orb of Frost", "Orb of Blight", "Orb of Corrosion",
+    "Wraith Band", "Bracer", "Null Talisman", "Bottle", "Soul Ring",
+    "Vitality Booster", "Wizard Hat", "Gris-Gris", "Bloodslinger", "Crown",
+    "Belt of Strength", "Band of Elvenskin", "Robe of the Magi",
+    "Ring of Basilius", "Blades of Attack", "Gloves of Haste", "Cloak",
+    "Chainmail", "Buckler", "Headdress",
 }
 
 DELAYED_SNAPSHOT_ITEMS_EXCLUIDOS = {

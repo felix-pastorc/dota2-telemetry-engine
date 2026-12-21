@@ -303,7 +303,12 @@ class MatchWatcher:
             p_r_st = p_rosh.get("roshan_status")
             c_r_st = c_rosh.get("roshan_status")
             if p_r_st != c_r_st and c_r_st:
-                timer_txt = f" ({c_rosh['respawn_timer_sec']}s)" if c_rosh.get("respawn_timer_sec") else ""
+                timer_val = (
+                    c_rosh.get("timer_remaining_sec")
+                    or c_rosh.get("respawn_timer_sec")
+                    or c_rosh.get("roshan_state_end_seconds")
+                )
+                timer_txt = f" ({timer_val}s)" if timer_val else ""
                 _add("roshan", f"Roshan: {p_r_st} → {c_r_st}{timer_txt}")
 
         # 6 & 7. Nuevos ítems y buyback en heroes_live

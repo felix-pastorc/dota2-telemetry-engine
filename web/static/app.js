@@ -11,7 +11,10 @@
     renderLiveHud, renderCurvePanel, renderRoster, getCounterDetail, renderDelayedSnapshot,
   } = window.DotaRender;
 
-  const FORBIDDEN_KEYS = new Set(["odds", "cuota", "cuotas", "bookmaker", "win_chance", "first_blood"]);
+  const FORBIDDEN_KEY_SUBSTRINGS = [
+    "odds", "cuota", "bookmaker", "win_chance", "winchance",
+    "first_blood", "firstblood", "implied", "devig", "moneyline", "favorite",
+  ];
   const MAX_SHORT_FILENAME = 36;
 
   const appData = {
@@ -47,7 +50,8 @@
     }
     for (const [k, v] of Object.entries(obj)) {
       const nextPath = path ? `${path}.${k}` : String(k);
-      if (FORBIDDEN_KEYS.has(String(k).toLowerCase())) {
+      const kLow = String(k).toLowerCase();
+      if (FORBIDDEN_KEY_SUBSTRINGS.some((sub) => kLow.includes(sub))) {
         return nextPath;
       }
       const found = findForbiddenKey(v, nextPath);

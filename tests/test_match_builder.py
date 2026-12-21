@@ -77,15 +77,28 @@ class TestMatchBuilder(unittest.TestCase):
         m["roshan_state"] = False
         m["roshan_state_end_seconds"] = 262
         payload, _, _, _ = self._run_estructurar_offline(m)
-        self.assertEqual(payload["live_state"]["objectives"]["roshan"]["roshan_status"], "respawning")
-        self.assertEqual(payload["live_state"]["objectives"]["roshan"]["roshan_state_end_seconds"], 262)
+        rosh = payload["live_state"]["objectives"]["roshan"]
+        self.assertEqual(rosh["roshan_status"], "respawning")
+        self.assertEqual(rosh["roshan_state_end_seconds"], 262)
+        self.assertEqual(rosh["timer_remaining_sec"], 262)
+        self.assertEqual(rosh["timer_meaning"], "phase_2_min_respawn_countdown")
+
+        m_alive = build_base_match_dict(schema3)
+        m_alive["roshan_state"] = True
+        m_alive["roshan_state_end_seconds"] = 259
+        m_alive["game_time"] = 1868
+        payload_alive, _, _, _ = self._run_estructurar_offline(m_alive)
+        self.assertEqual(payload_alive["live_state"]["objectives"]["roshan"]["roshan_status"], "alive")
+        self.assertNotIn("timer_remaining_sec", payload_alive["live_state"]["objectives"]["roshan"])
 
     def test_14_live_plus_suprime_steam_delayed_snapshot(self):
         schema3, schema4 = build_10_heroes_193749()
         dm, _, _ = cyberscore_parser._consolidar_objetos_cyberscore([build_base_match_dict(schema3), schema4], "193749")
         payload, _, _, _ = self._run_estructurar_offline(dm)
         self.assertEqual(payload["meta_context"]["live_players_source"], "cyberscore_live_plus")
-        self.assertIsNone(payload["live_state"]["steam_delayed_snapshot"])
+        self.assertEqual(payload["meta_context"]["steam_live_status"], "superseded_by_cyberscore_live_plus")
+        self.assertIsNone(payload["meta_context"]["feed_delay_sec"])
+        self.assertNotIn("steam_delayed_snapshot", payload["live_state"])
 
     def test_16_schema4_y_schema3_react_fiber_uuid_193749(self):
         schema3, schema4 = build_10_heroes_193749()
@@ -102,8 +115,9 @@ class TestMatchBuilder(unittest.TestCase):
         largo_pk = next(pk for pk in dm["picks"] if pk["id"] == "8cbe8af6-fc6a-4174-aa44-756c9fc599c7")
         self.assertEqual(largo_pk["hero"]["name"], "Largo")
         self.assertEqual(largo_pk["player"]["game_name"], "33")
-        self.assertEqual(largo_pk["networth"], 15110)
-        self.assertEqual(largo_pk["gold"], 1690)
+        # B1: cuando Schema 4 llega después de Schema 3 con igual lvl/KDA, prevalece su nw real (14722)
+        self.assertEqual(largo_pk["networth"], 14722)
+        self.assertEqual(largo_pk["gold"], 1302)
         self.assertEqual(len(largo_pk["items"]), 6)
 
         payload, _, _, _ = self._run_estructurar_offline(dm)
@@ -112,10 +126,19 @@ class TestMatchBuilder(unittest.TestCase):
         self.assertEqual(len(heroes_live), 10)
 
         largo_live = next(h for h in heroes_live if h["hero"] == "Largo")
-        self.assertEqual(largo_live["nw"], 15110)
+        self.assertEqual(largo_live["nw"], 14722)
         self.assertIn("Aghanim's Scepter", largo_live["key_items"])
         self.assertIn("Linken's Sphere", largo_live["key_items"])
         self.assertIn("Phase Boots", largo_live["key_items"])
+
+        gl = payload["live_state"]["gold_lead"]
+        self.assertEqual(gl["radiant_diff"], 4044)
+        self.assertEqual(gl["leader"], "1WIN Team")
+        self.assertEqual(gl["checkpoints"], {"5m": 380, "10m": -664, "20m": 342, "30m": 3177})
+        self.assertEqual(gl["peak_radiant"], {"diff": 4044, "time": "39:41"})
+        self.assertEqual(gl["peak_dire"], {"diff": -664, "time": "10:00"})
+        self.assertEqual(gl["source"], "cyberscore_networth_curve")
+        self.assertIn("gold_nw_discrepancy_abs", gl)
 
         for h in heroes_live:
             self.assertTrue(h.get("key_items"), f"{h['hero']} no recibió key_items reales")
@@ -183,6 +206,19 @@ class TestMatchBuilder(unittest.TestCase):
                 "reliability": stats.clasificar_fiabilidad(60),
             },
         }
+        meta_imm = {
+            first_key: {
+                "hero_id": schema3[0]["hero"]["id_steam"],
+                "wr_24h": 55.0,
+                "wins_24h": 110,
+                "partidas_24h": 200,
+                "wr_semana": 54.0,
+                "wins_semana": 540,
+                "partidas_semana": 1000,
+                "winrate": 54.0,
+                "winrate_combinado": 54.0,
+            }
+        }
         with patch.object(match_builder, "construir_draft_matchups_stratz", return_value=None), \
              patch.object(patch_sync, "obtener_hero_ability_reference", return_value=[]), \
              patch.object(match_builder, "enriquecer_con_steam_live", return_value={
@@ -196,7 +232,7 @@ class TestMatchBuilder(unittest.TestCase):
                  "steam_delayed_snapshot": None,
              }):
             payload, _, _, _ = match_builder.estructurar_datos_para_apuestas(
-                m, meta_immortal={}, meta_pro=meta_pro, serie_manual=None, estado_patch=ESTADO_PATCH_MOCK,
+                m, meta_immortal=meta_imm, meta_pro=meta_pro, serie_manual=None, estado_patch=ESTADO_PATCH_MOCK,
             )
 
         all_lineup = payload["teams"][0]["lineup"] + payload["teams"][1]["lineup"]
@@ -204,9 +240,21 @@ class TestMatchBuilder(unittest.TestCase):
         hpr = target["hero_pro_30d_rolling"]
         self.assertEqual(hpr["wilson_95"], stats.wilson_ci_95(36, 60))
         self.assertEqual(hpr["reliability"], "SOLIDA")
+        self.assertEqual(hpr["wins"], 36)
+        him = target["hero_immortal_meta"]
+        self.assertIsNotNone(him)
+        self.assertEqual(him["source"], "stratz_immortal")
+        self.assertEqual(him["games_24h"], 200)
+        self.assertEqual(him["games_7d"], 1000)
+        self.assertEqual(him["blended_wr"], 54.0)
+        self.assertEqual(him["reliability"], "SOLIDA")
         other = next(p for p in all_lineup if p["hero"] != first_hero_name)
-        self.assertEqual(other["hero_pro_30d_rolling"]["wilson_95"], [0.0, 0.0])
+        self.assertIsNone(other["hero_pro_30d_rolling"]["wilson_95"])
+        self.assertIsNone(other["hero_pro_30d_rolling"]["ranking_picks"])
+        self.assertIsNone(other["hero_pro_30d_rolling"]["ranking_disputa"])
+        self.assertEqual(other["hero_pro_30d_rolling"]["wins"], 0)
         self.assertEqual(other["hero_pro_30d_rolling"]["reliability"], "NO_FIABLE")
+        self.assertIsNone(other["hero_immortal_meta"])
         self.assertEqual(find_prohibited_keys_recursive(payload), [])
 
     def test_20_draft_matchups_all_counters_vs_preserves_full_5v5(self):
@@ -329,34 +377,87 @@ class TestMatchBuilder(unittest.TestCase):
 
                 self.assertEqual(res_v1[2], res_v2[2])
                 self.assertEqual(res_v1[3], res_v2[3])
-                self.assertEqual(res_v1[1], res_v2[1])
+
+                # Validar explícitamente campos nuevos/corregidos de v2 antes de normalizar para diff contra v1 legado
+                meta_v2 = res_v2[0]["meta_context"]
+                self.assertEqual(meta_v2["schema_version"], match_builder.config.PAYLOAD_SCHEMA_VERSION)
+                self.assertRegex(meta_v2["extracted_at_utc"], r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")
+                self.assertIsInstance(meta_v2["missing_signals"], list)
+                self.assertIsNone(meta_v2["feed_delay_sec"])
+                self.assertIn(meta_v2["steam_live_status"], ("delayed_snapshot", "superseded_by_cyberscore_live_plus"))
+
+                ls_v2 = res_v2[0]["live_state"]
+                self.assertEqual(ls_v2["gold_lead"]["radiant_diff"], 4044)
+                self.assertEqual(ls_v2["gold_lead"]["peak_dire"], {"diff": -664, "time": "10:00"})
+                if "roshan_state_end_seconds" in ls_v2["objectives"]["roshan"]:
+                    self.assertEqual(ls_v2["objectives"]["roshan"]["timer_remaining_sec"], 262)
+
+                h2h_v2 = res_v2[0]["head_to_head"]
+                self.assertIn("wilson_95", h2h_v2)
+                self.assertEqual(h2h_v2["reliability"], "NO_FIABLE")
 
                 teams_v2 = res_v2[0]["teams"]
                 self.assertEqual(len(teams_v2), 2)
                 total_heroes = 0
                 for team in teams_v2:
+                    self.assertIn("wilson_95", team["recent_form"])
+                    self.assertEqual(team["recent_form"]["reliability"], "NO_FIABLE")
                     lineup = team["lineup"]
                     self.assertEqual(len(lineup), 5)
                     for player in lineup:
                         hpr = player["hero_pro_30d_rolling"]
-                        self.assertIsInstance(hpr.get("wilson_95"), list)
-                        self.assertEqual(len(hpr["wilson_95"]), 2)
-                        self.assertEqual(hpr["wilson_95"], [0.0, 0.0])
-                        self.assertEqual(hpr.get("reliability"), "NO_FIABLE")
+                        self.assertIsNone(hpr["wilson_95"])
+                        self.assertIsNone(hpr["ranking_picks"])
+                        self.assertIsNone(hpr["ranking_disputa"])
+                        self.assertEqual(hpr["wins"], 0)
+                        self.assertEqual(hpr["reliability"], "NO_FIABLE")
+                        self.assertIsNone(player["hero_immortal_meta"])
                         total_heroes += 1
                 self.assertEqual(total_heroes, 10)
 
+                # Normalizar únicamente mejoras/fixes intencionales de Fase 1 para comparar paridad residual vs v1
+                ctx_v1_norm = dict(res_v1[1])
+                ctx_v2_norm = dict(res_v2[1])
+                ctx_v2_norm["gold_summary"] = ctx_v1_norm["gold_summary"]
+                ctx_v2_norm["steam_live_status"] = ctx_v1_norm["steam_live_status"]
+                self.assertEqual(ctx_v1_norm, ctx_v2_norm)
+
                 v2_norm = copy.deepcopy(res_v2[0])
+                v2_norm["meta_context"].pop("schema_version", None)
+                v2_norm["meta_context"].pop("extracted_at_utc", None)
+                v2_norm["meta_context"].pop("missing_signals", None)
+                v2_norm["meta_context"]["feed_delay_sec"] = res_v1[0]["meta_context"]["feed_delay_sec"]
+                v2_norm["meta_context"]["steam_live_status"] = res_v1[0]["meta_context"]["steam_live_status"]
+                v2_norm["head_to_head"].pop("wilson_95", None)
+                v2_norm["head_to_head"].pop("reliability", None)
                 for team in v2_norm["teams"]:
+                    team["recent_form"].pop("wilson_95", None)
+                    team["recent_form"].pop("reliability", None)
                     for player in team["lineup"]:
                         hpr = player["hero_pro_30d_rolling"]
                         hpr.pop("wilson_95", None)
                         hpr.pop("reliability", None)
+                        hpr.pop("wins", None)
+                        hpr["ranking_picks"] = 999
+                        hpr["ranking_disputa"] = 999
+                        player.pop("hero_immortal_meta", None)
+                if v2_norm.get("live_state") and res_v1[0].get("live_state"):
+                    v2_norm["live_state"]["gold_lead"] = copy.deepcopy(res_v1[0]["live_state"]["gold_lead"])
+                    if "xp_lead" in v2_norm["live_state"] and "xp_lead" in res_v1[0]["live_state"]:
+                        v2_norm["live_state"]["xp_lead"] = copy.deepcopy(res_v1[0]["live_state"]["xp_lead"])
+                    v2_norm["live_state"]["objectives"]["roshan"].pop("timer_remaining_sec", None)
+                    v2_norm["live_state"]["objectives"]["roshan"].pop("timer_meaning", None)
+                    if "steam_delayed_snapshot" not in v2_norm["live_state"]:
+                        v2_norm["live_state"]["steam_delayed_snapshot"] = None
+                    if res_v1[0]["live_state"].get("heroes_live") and v2_norm["live_state"].get("heroes_live"):
+                        v2_norm["live_state"]["heroes_live"] = copy.deepcopy(res_v1[0]["live_state"]["heroes_live"])
+                        v2_norm["live_state"]["nw_distribution"] = copy.deepcopy(res_v1[0]["live_state"]["nw_distribution"])
+                        v2_norm["live_state"]["team_totals_live"] = copy.deepcopy(res_v1[0]["live_state"]["team_totals_live"])
 
                 self.assertEqual(res_v1[0], v2_norm)
                 self.assertEqual(
-                    json.dumps(res_v1[0], ensure_ascii=False),
-                    json.dumps(v2_norm, ensure_ascii=False),
+                    json.dumps(res_v1[0], ensure_ascii=False, sort_keys=True),
+                    json.dumps(v2_norm, ensure_ascii=False, sort_keys=True),
                 )
         finally:
             v1_mod._PATCH_CACHE_DATA = orig_v1_cache
@@ -401,6 +502,186 @@ class TestMatchBuilder(unittest.TestCase):
         self.assertNotIn("radiant_total_lvl", ttl)
         self.assertNotIn("dire_total_lvl", ttl)
         self.assertNotIn("lvl_diff_radiant", ttl)
+
+    def test_22_pre_horn_reloj_cero_con_torres_llenas_es_inactivo(self):
+        schema3, _ = build_10_heroes_193749()
+        for pk in schema3:
+            pk["networth"] = 0
+            pk["level"] = 1
+            pk["kills"] = 0
+            pk["deaths"] = 0
+            pk["assists"] = 0
+            pk["gpm"] = 0
+            pk["gold"] = 600
+        m = build_base_match_dict(schema3, match_id=196999)
+        m["game_time"] = 0
+        m["score_team_radiant"] = 0
+        m["score_team_dire"] = 0
+        m["networth"] = []
+        m["towers_state"] = [{"value_radiant": "11111111111", "value_dire": "11111111111"}]
+        m["team_radiant"] = {"id": 44348, "name": "A", "slug": "a"}
+        m["team_dire"] = {"id": 674, "name": "B", "slug": "b"}
+        payload, _, _, _ = self._run_estructurar_offline(m)
+        self.assertEqual(payload["meta_context"]["mode"], "pre_match_post_draft")
+        self.assertIsNone(payload["live_state"])
+        self.assertIsNone(payload["teams"][0]["season_record"])
+        self.assertIsNone(payload["meta_context"]["feed_delay_sec"])
+        self.assertIn("pick_order", payload["meta_context"]["missing_signals"])
+        self.assertIn("hero_immortal_meta", payload["meta_context"]["missing_signals"])
+
+    def test_23_achievements_whitelist_bloquea_first_blood_y_desconocidos(self):
+        schema3, _ = build_10_heroes_193749()
+        m = build_base_match_dict(schema3, match_id=196998)
+        m["achievements"] = {
+            "first_blood": "radiant",
+            "first_10kills": "dire",
+            "bookmaker_promo": "spam",
+            "first_roshan": "radiant",
+        }
+        payload, _, _, _ = self._run_estructurar_offline(m)
+        obj = payload["live_state"]["objectives"]
+        self.assertIn("first_10kills", obj)
+        self.assertNotIn("first_blood", obj)
+        self.assertNotIn("bookmaker_promo", obj)
+        self.assertEqual(find_prohibited_keys_recursive(payload), [])
+
+    def test_24_obtener_meta_ranked_immortal_usa_query_immortal_y_retry(self):
+        from core import meta_apis
+
+        calls = []
+
+        class FakeResp:
+            def __init__(self, code, data=None, text=""):
+                self.status_code = code
+                self._data = data
+                self.text = text
+
+            def json(self):
+                return self._data
+
+        def fake_post(_url, json=None, **_kwargs):
+            calls.append(json["query"])
+            if len(calls) == 1:
+                return FakeResp(429, text="rate limit")
+            return FakeResp(200, data={
+                "data": {
+                    "constants": {
+                        "gameVersions": [{"id": 180, "name": "7.42a", "asOfDateTime": 1765000000}],
+                        "heroes": [{"id": 13, "displayName": "Puck"}],
+                        "abilities": [],
+                    },
+                    "heroStats": {
+                        "winDay": [{"heroId": 13, "day": 1765900000, "matchCount": 300, "winCount": 165}],
+                        "winWeek": [{"heroId": 13, "week": 1765800000, "matchCount": 2000, "winCount": 1080}],
+                    },
+                }
+            })
+
+        from core.logger import LogCollector
+        collector = LogCollector()
+        with patch.object(meta_apis.config, "STRATZ_API_KEY", "test-key"), \
+             patch.object(meta_apis.config, "CONSULTAR_META_IMMORTAL_STRATZ", True), \
+             patch("core.meta_apis.requests.post", side_effect=fake_post), \
+             patch("core.meta_apis.time.sleep", return_value=None):
+            res = meta_apis.obtener_meta_ranked_immortal(estado_patch=ESTADO_PATCH_MOCK, log_cb=collector)
+
+        self.assertEqual(len(calls), 2)
+        self.assertIn("winDay", calls[0])
+        self.assertIn("winWeek", calls[1])
+        self.assertEqual(res["puck"]["partidas_24h"], 300)
+        self.assertEqual(res["puck"]["wins_24h"], 165)
+        self.assertEqual(res["puck"]["partidas_semana"], 2000)
+        self.assertEqual(res["puck"]["wins_semana"], 1080)
+        self.assertTrue(any("1/1 héroes con volumen 24h/7d" in m for m in collector.messages))
+
+    def test_25_draft_matchups_retry_opendota_fallback_y_min_muestra(self):
+        rad = [{"hero_id": 1, "heroe": "Anti-Mage", "wr_base_immortal": 50.0}]
+        dire = [{"hero_id": 2, "heroe": "Axe", "wr_base_immortal": 50.0}]
+        orig_cache = copy.deepcopy(draft_matchups._CACHE_MATCHUPS_STRATZ)
+        try:
+            draft_matchups._CACHE_MATCHUPS_STRATZ.clear()
+            od_mock = {
+                1: {"vs": {2: {"matchCount": 150, "winCount": 87, "wr_matchup": 58.0, "origen": "opendota"}}, "with": {}},
+                2: {"vs": {1: {"matchCount": 150, "winCount": 63, "wr_matchup": 42.0, "origen": "opendota"}}, "with": {}},
+            }
+            with patch.object(draft_matchups.config, "STRATZ_API_KEY", "test-key"), \
+                 patch.object(draft_matchups.config, "MIN_MUESTRA_MATCHUP", 120), \
+                 patch.object(draft_matchups, "consultar_lote_stratz_matchups", return_value=(False, {}, 0.0, True)) as mock_stz, \
+                 patch.object(draft_matchups, "_obtener_matchups_fallback_opendota", return_value=od_mock) as mock_od:
+                res = draft_matchups.construir_draft_matchups_stratz(rad, dire)
+
+            mock_stz.assert_called()
+            mock_od.assert_called_once()
+            self.assertIsNotNone(res)
+            self.assertEqual(res["source"], "opendota_fallback")
+            self.assertEqual(len(res["notable_counters_vs"]), 1)
+            self.assertEqual(res["notable_counters_vs"][0]["matches"], 150)
+        finally:
+            draft_matchups._CACHE_MATCHUPS_STRATZ.clear()
+            draft_matchups._CACHE_MATCHUPS_STRATZ.update(orig_cache)
+
+    def test_26_series_odds_none_kills_y_duracion_timeseconds_y_disco(self):
+        import tempfile
+        from core import series_odds
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            prev_path = os.path.join(tmpdir, "analisis_ia_A_vs_B_555.json")
+            with open(prev_path, "w", encoding="utf-8") as fh:
+                json.dump({"meta_context": {"mode": "live"}, "live_state": {"game_time": "31:08"}}, fh)
+
+            match = {
+                "game_map_number": 2,
+                "status": "upcoming",
+                "related_matches": [
+                    {
+                        "id": 555, "game_map_number": 1, "status": "ended", "winner": "radiant",
+                        "team_radiant_id": 1, "team_dire_id": 2,
+                        "score_team_radiant": 25, "score_team_dire": 10,
+                    },
+                    {
+                        "id": 556, "game_map_number": 2, "status": "ended", "winner": "dire",
+                        "team_radiant_id": 2, "team_dire_id": 1,
+                        "score_team_radiant": 10, "score_team_dire": 20,
+                        "networth": [{"timeSeconds": 1820, "networth": -3000}],
+                    },
+                    {
+                        "id": 557, "game_map_number": 3, "status": "upcoming", "winner": None,
+                        "team_radiant_id": 1, "team_dire_id": 2,
+                        "score_team_radiant": None, "score_team_dire": None,
+                    },
+                ],
+            }
+            with patch.object(series_odds.config, "CARPETA_DESTINO", tmpdir):
+                _, _, _, maps = series_odds.resolver_serie_y_mapas(match, 1, 2, "Team A", "Team B")
+
+            self.assertEqual(maps[0]["duracion"], "31:08")
+            self.assertEqual(maps[0]["duracion_fuente"], "ultimo_snapshot_live")
+            self.assertEqual(maps[1]["duracion"], "30:20")
+            self.assertIsNone(maps[2]["marcador_kills"])
+
+    def test_27_omite_steam_delayed_snapshot_en_initializing_y_too_early(self):
+        schema3, _ = build_10_heroes_193749()
+        m = build_base_match_dict(schema3, match_id=195805)
+        for status_val in ("initializing", "too_early_snapshot"):
+            with patch.object(match_builder, "construir_draft_matchups_stratz", return_value=None), \
+                 patch.object(patch_sync, "obtener_hero_ability_reference", return_value=[]), \
+                 patch.object(match_builder, "enriquecer_con_steam_live", return_value={
+                     "matched_game": False,
+                     "steam_live_status": status_val,
+                     "steam_delay_sec": 0,
+                     "pick_order_source": "unavailable",
+                     "pick_order_by_team": None,
+                     "team_pick_order_by_hid": {},
+                     "heroes_live": None,
+                     "nw_distribution": None,
+                     "steam_delayed_snapshot": None,
+                 }):
+                payload, _, _, _ = match_builder.estructurar_datos_para_apuestas(
+                    m, {}, {}, None, ESTADO_PATCH_MOCK
+                )
+            self.assertEqual(payload["meta_context"]["steam_live_status"], status_val)
+            self.assertIsNone(payload["meta_context"]["feed_delay_sec"])
+            self.assertNotIn("steam_delayed_snapshot", payload["live_state"])
 
 
 if __name__ == "__main__":
