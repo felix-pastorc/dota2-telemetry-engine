@@ -74,15 +74,47 @@ class TestStats(unittest.TestCase):
         res = stats.limpiar_y_resumir_historial(partidas, 44348, "1WIN Team", estado_patch=estado_p)
         self.assertEqual(res["n"], 1)
         self.assertEqual(res["record"], "1W - 0L")
-        self.assertEqual(res["current_cycle_n"], 1)
+        self.assertTrue(res["all_current_cycle"])
+        self.assertNotIn("current_cycle_n", res)
+        self.assertNotIn("current_cycle_record", res)
+        self.assertNotIn("current_cycle_eb_wr", res)
         self.assertEqual(res["reliability"], "NO_FIABLE")
         self.assertIsInstance(res["wilson_95"], list)
         self.assertEqual(len(res["wilson_95"]), 2)
+        item_p = res["ultimas_partidas"][0]
+        self.assertNotIn("id_match", item_p)
+        self.assertNotIn("equipo_ganador", item_p)
+        self.assertNotIn("etiqueta_parche", item_p)
+
+        # Mixed cycle keeps current_cycle_* fields and labels PRE-PARCHE_MAYOR
+        pre_reciente = (now - timedelta(days=30)).isoformat()
+        partidas_mix = [
+            partidas[0],
+            {
+                "id": 950,
+                "team_radiant_id": 44348,
+                "team_radiant": {"id": 44348, "name": "1WIN Team"},
+                "team_dire": {"id": 999, "name": "Old Team"},
+                "winner": "dire",
+                "score_team_radiant": 10,
+                "score_team_dire": 22,
+                "start_time": pre_reciente,
+                "patch": "7.41f",
+            },
+        ]
+        res_mix = stats.limpiar_y_resumir_historial(partidas_mix, 44348, "1WIN Team", estado_patch=estado_p)
+        self.assertEqual(res_mix["n"], 2)
+        self.assertNotIn("all_current_cycle", res_mix)
+        self.assertEqual(res_mix["current_cycle_n"], 1)
+        self.assertEqual(res_mix["current_cycle_record"], "1W - 0L")
+        self.assertEqual(res_mix["ultimas_partidas"][1]["etiqueta_parche"], "PRE-PARCHE_MAYOR")
 
     def test_limpiar_y_resumir_historial_omite_winner_none_y_vacio(self):
         vacio = stats.limpiar_y_resumir_historial([], 1, "Team A")
         self.assertIsNone(vacio["wilson_95"])
         self.assertEqual(vacio["reliability"], "NO_FIABLE")
+        self.assertTrue(vacio["all_current_cycle"])
+        self.assertNotIn("current_cycle_n", vacio)
 
         now = datetime.now(timezone.utc).isoformat()
         partidas = [

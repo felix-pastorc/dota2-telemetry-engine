@@ -12,6 +12,7 @@ from core.draft_matchups import (  # noqa: F401
     _parsear_respuesta_stratz_matchup,
     calcular_key_deltas_draft,
     construir_draft_matchups_stratz,
+    construir_lane_matchups,
     obtener_matchups_draft_stratz,
 )
 from core.logger import emit_log

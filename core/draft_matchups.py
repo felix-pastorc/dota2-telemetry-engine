@@ -197,6 +197,42 @@ def _es_entrada_stratz_valida(entrada):
     )
 
 
+def _eval_matchup_entry(entrada, hid_self, wr_base_by_hid):
+    if _es_entrada_stratz_valida(entrada):
+        mc_v = int(entrada["matchCount"])
+        wr_v = float(entrada["winCount"]) / mc_v
+        return float(entrada["synergy"]), wr_v, mc_v, "stratz"
+    if isinstance(entrada, dict) and entrada.get("origen") == "opendota":
+        mc_v = int(entrada.get("matchCount") or 0)
+        if mc_v > 0:
+            wr_pct = float(entrada.get("wr_matchup") if entrada.get("wr_matchup") is not None else (float(entrada.get("winCount") or 0) / mc_v * 100.0))
+            syn_od = wr_pct - wr_base_by_hid.get(hid_self, 50.0)
+            return syn_od, wr_pct / 100.0, mc_v, "opendota"
+    return None
+
+
+def _evaluar_par_vs_cache(id_r, id_d, mapa_stratz, wr_base_by_hid):
+    """Evalúa de forma simétrica el cruce `id_r` (Radiant) vs `id_d` (Dire) desde un mapa de matchups."""
+    vs_r = (mapa_stratz.get(id_r) or {}).get("vs") or {}
+    vs_d = (mapa_stratz.get(id_d) or {}).get("vs") or {}
+    ev_rd = _eval_matchup_entry(vs_r.get(id_d), id_r, wr_base_by_hid)
+    ev_dr = _eval_matchup_entry(vs_d.get(id_r), id_d, wr_base_by_hid)
+    if ev_rd is None and ev_dr is None:
+        return None
+    if ev_rd is not None and ev_dr is not None:
+        syn_rad = round((ev_rd[0] - ev_dr[0]) / 2.0, 2)
+        wr_rad = round((ev_rd[1] + (1.0 - ev_dr[1])) * 50.0, 1)
+        mc = max(ev_rd[2], ev_dr[2])
+        origs = {ev_rd[3], ev_dr[3]}
+    elif ev_rd is not None:
+        syn_rad, wr_rad, mc = round(ev_rd[0], 2), round(ev_rd[1] * 100.0, 1), ev_rd[2]
+        origs = {ev_rd[3]}
+    else:
+        syn_rad, wr_rad, mc = round(-ev_dr[0], 2), round((1.0 - ev_dr[1]) * 100.0, 1), ev_dr[2]
+        origs = {ev_dr[3]}
+    return syn_rad, wr_rad, mc, origs
+
+
 def construir_draft_matchups_stratz(heroes_rad_info, heroes_dire_info, timeout_seg=10, log_cb=None):
     """
     Consulta Stratz GraphQL (DIVINE_IMMORTAL) con reintentos 429/5xx (reutilizando
@@ -228,6 +264,7 @@ def construir_draft_matchups_stratz(heroes_rad_info, heroes_dire_info, timeout_s
         return None
 
     wr_base_by_hid = {}
+    wr_base_real_by_hid = {}
     for h in list(heroes_rad_info or []) + list(heroes_dire_info or []):
         if not isinstance(h, dict):
             continue
@@ -238,6 +275,9 @@ def construir_draft_matchups_stratz(heroes_rad_info, heroes_dire_info, timeout_s
         if hid_int > 0:
             wr_b = float(h.get("wr_base_immortal") or 0.0)
             wr_base_by_hid[hid_int] = wr_b if wr_b > 0 else 50.0
+            wr_b_real = float(h.get("wr_base_immortal_real") or 0.0)
+            if wr_b_real > 0:
+                wr_base_real_by_hid[hid_int] = round(wr_b_real, 1)
 
     todos_ids = sorted({hid for hid, _ in (rad_validos + dire_validos)})
     ahora = time.time()
@@ -320,42 +360,16 @@ def construir_draft_matchups_stratz(heroes_rad_info, heroes_dire_info, timeout_s
         emit_log("   ⚠️ draft_matchups_stratz sin datos de Stratz ni OpenDota; devolviendo null.", log_cb=log_cb, level="warning")
         return None
 
-    def _eval_matchup_entry(entrada, hid_self):
-        if _es_entrada_stratz_valida(entrada):
-            mc_v = int(entrada["matchCount"])
-            wr_v = float(entrada["winCount"]) / mc_v
-            return float(entrada["synergy"]), wr_v, mc_v, "stratz"
-        if isinstance(entrada, dict) and entrada.get("origen") == "opendota":
-            mc_v = int(entrada.get("matchCount") or 0)
-            if mc_v > 0:
-                wr_pct = float(entrada.get("wr_matchup") if entrada.get("wr_matchup") is not None else (float(entrada.get("winCount") or 0) / mc_v * 100.0))
-                syn_od = wr_pct - wr_base_by_hid.get(hid_self, 50.0)
-                return syn_od, wr_pct / 100.0, mc_v, "opendota"
-        return None
-
     min_muestra = max(1, int(config.MIN_MUESTRA_MATCHUP or 120))
     usados_stratz = False
     usados_opendota = False
-    notable_counters_vs = []
+    counters_vs = []
     for id_r, nom_r in rad_validos:
-        vs_r = (mapa_stratz.get(id_r) or {}).get("vs") or {}
         for id_d, nom_d in dire_validos:
-            d_rd, d_dr = vs_r.get(id_d), ((mapa_stratz.get(id_d) or {}).get("vs") or {}).get(id_r)
-            ev_rd = _eval_matchup_entry(d_rd, id_r)
-            ev_dr = _eval_matchup_entry(d_dr, id_d)
-            if ev_rd is None and ev_dr is None:
+            ev_par = _evaluar_par_vs_cache(id_r, id_d, mapa_stratz, wr_base_by_hid)
+            if ev_par is None:
                 continue
-            if ev_rd is not None and ev_dr is not None:
-                syn_rad = round((ev_rd[0] - ev_dr[0]) / 2.0, 2)
-                wr_rad = round((ev_rd[1] + (1.0 - ev_dr[1])) * 50.0, 1)
-                mc = max(ev_rd[2], ev_dr[2])
-                origs = {ev_rd[3], ev_dr[3]}
-            elif ev_rd is not None:
-                syn_rad, wr_rad, mc = round(ev_rd[0], 2), round(ev_rd[1] * 100.0, 1), ev_rd[2]
-                origs = {ev_rd[3]}
-            else:
-                syn_rad, wr_rad, mc = round(-ev_dr[0], 2), round((1.0 - ev_dr[1]) * 100.0, 1), ev_dr[2]
-                origs = {ev_dr[3]}
+            syn_rad, wr_rad, mc, origs = ev_par
 
             if "stratz" in origs:
                 usados_stratz = True
@@ -364,24 +378,34 @@ def construir_draft_matchups_stratz(heroes_rad_info, heroes_dire_info, timeout_s
 
             if mc >= min_muestra and abs(syn_rad) >= 2.0:
                 if syn_rad > 0:
-                    ch, cs, th, ts_side, syn_out, wr_out = nom_r, "Radiant", nom_d, "Dire", syn_rad, wr_rad
+                    ch, cs, ch_id, th, ts_side, syn_out, wr_out = nom_r, "Radiant", id_r, nom_d, "Dire", syn_rad, wr_rad
                 else:
-                    ch, cs, th, ts_side, syn_out, wr_out = nom_d, "Dire", nom_r, "Radiant", round(-syn_rad, 2), round(100.0 - wr_rad, 1)
-                notable_counters_vs.append({
-                    "counter_hero": ch, "counter_side": cs, "target_hero": th, "target_side": ts_side,
-                    "advantage": f"{ch} ({cs}) > {th} ({ts_side})", "synergy": syn_out, "winrate": wr_out, "matches": mc,
-                })
+                    ch, cs, ch_id, th, ts_side, syn_out, wr_out = nom_d, "Dire", id_d, nom_r, "Radiant", round(-syn_rad, 2), round(100.0 - wr_rad, 1)
+                entry_c = {
+                    "counter_hero": ch,
+                    "counter_side": cs,
+                    "target_hero": th,
+                    "target_side": ts_side,
+                    "synergy": syn_out,
+                    "winrate": wr_out,
+                    "matches": mc,
+                }
+                if ch_id in wr_base_real_by_hid:
+                    entry_c["counter_base_wr"] = wr_base_real_by_hid[ch_id]
+                counters_vs.append(entry_c)
 
-    notable_counters_vs.sort(key=lambda x: (x["synergy"], x["matches"]), reverse=True)
-    conteo_target, counters_filtrados = {}, []
-    for item_c in notable_counters_vs:
+    counters_vs.sort(key=lambda x: (x["synergy"], x["matches"]), reverse=True)
+    conteo_target = {}
+    notables_count = 0
+    for item_c in counters_vs:
+        if notables_count >= 6:
+            break
         tgt = item_c["target_hero"]
         if conteo_target.get(tgt, 0) >= 2:
             continue
         conteo_target[tgt] = conteo_target.get(tgt, 0) + 1
-        counters_filtrados.append(item_c)
-        if len(counters_filtrados) >= 6:
-            break
+        item_c["top_notable"] = True
+        notables_count += 1
 
     notable_synergies_with = []
     for side_label, lista_lado in (("Radiant", rad_validos), ("Dire", dire_validos)):
@@ -405,18 +429,6 @@ def construir_draft_matchups_stratz(heroes_rad_info, heroes_dire_info, timeout_s
                     notable_synergies_with.append({"side": side_label, "heroes": [nom_a, nom_b], "synergy": syn_val, "winrate": wr_val, "matches": mc})
 
     notable_synergies_with.sort(key=lambda x: (x["synergy"], x["matches"]), reverse=True)
-    all_counters_compact = [
-        {
-            "counter_hero": c["counter_hero"],
-            "counter_side": c["counter_side"],
-            "target_hero": c["target_hero"],
-            "target_side": c["target_side"],
-            "synergy": c["synergy"],
-            "winrate": c["winrate"],
-            "matches": c["matches"],
-        }
-        for c in notable_counters_vs
-    ]
     if not usados_stratz and not usados_opendota:
         for b_m in mapa_stratz.values():
             for v_m in (b_m.get("vs") or {}).values():
@@ -437,9 +449,118 @@ def construir_draft_matchups_stratz(heroes_rad_info, heroes_dire_info, timeout_s
     return {
         "source": source_tag,
         "caveat": caveat_txt,
-        "notable_counters_vs": counters_filtrados,
-        "all_counters_vs": all_counters_compact,
+        "counters_vs": counters_vs,
         "notable_synergies_with": notable_synergies_with[:4],
+    }
+
+
+def construir_lane_matchups(heroes_rad_info, heroes_dire_info, min_muestra=None):
+    """
+    Construye los 3 emparejamientos explícitos de línea (mid_1v1, radiant_safe_vs_dire_off,
+    dire_safe_vs_radiant_off) a partir de `pos` y `_CACHE_MATCHUPS_STRATZ`, sin llamadas HTTP extra.
+    Incluye datos de Stratz del cruce directo incluso si `abs(synergy) < 2.0`.
+    """
+    rad_by_pos = {}
+    dire_by_pos = {}
+    wr_base_by_hid = {}
+    for h in (heroes_rad_info or []):
+        if not isinstance(h, dict):
+            continue
+        pos = h.get("pos")
+        if isinstance(pos, int) and 1 <= pos <= 5:
+            rad_by_pos[pos] = h
+        try:
+            hid = int(h.get("hero_id"))
+            wr_b = float(h.get("wr_base_immortal") or 0.0)
+            if hid > 0:
+                wr_base_by_hid[hid] = wr_b if wr_b > 0 else 50.0
+        except (TypeError, ValueError):
+            pass
+    for h in (heroes_dire_info or []):
+        if not isinstance(h, dict):
+            continue
+        pos = h.get("pos")
+        if isinstance(pos, int) and 1 <= pos <= 5:
+            dire_by_pos[pos] = h
+        try:
+            hid = int(h.get("hero_id"))
+            wr_b = float(h.get("wr_base_immortal") or 0.0)
+            if hid > 0:
+                wr_base_by_hid[hid] = wr_b if wr_b > 0 else 50.0
+        except (TypeError, ValueError):
+            pass
+
+    if not rad_by_pos and not dire_by_pos:
+        return None
+
+    umbral = max(1, int(min_muestra if min_muestra is not None else (config.MIN_MUESTRA_MATCHUP or 120)))
+
+    def _cruce_directo_entre(h_rad, h_dire):
+        if not h_rad or not h_dire:
+            return None
+        try:
+            id_r = int(h_rad.get("hero_id"))
+            id_d = int(h_dire.get("hero_id"))
+        except (TypeError, ValueError):
+            return None
+        if id_r <= 0 or id_d <= 0:
+            return None
+        ev_par = _evaluar_par_vs_cache(id_r, id_d, _CACHE_MATCHUPS_STRATZ, wr_base_by_hid)
+        if ev_par is None:
+            return None
+        syn_rad, wr_rad, mc, _ = ev_par
+        if mc < umbral:
+            return None
+        return {
+            "radiant_synergy": syn_rad,
+            "radiant_winrate": wr_rad,
+            "matches": mc,
+        }
+
+    r1, r2, r3, r4, r5 = (rad_by_pos.get(p) for p in (1, 2, 3, 4, 5))
+    d1, d2, d3, d4, d5 = (dire_by_pos.get(p) for p in (1, 2, 3, 4, 5))
+
+    mid_1v1 = None
+    if r2 and d2:
+        mid_1v1 = {
+            "radiant": r2["heroe"],
+            "dire": d2["heroe"],
+            "stratz_1v1": _cruce_directo_entre(r2, d2),
+        }
+
+    rad_safe_vs_dire_off = None
+    if r1 or r5 or d3 or d4:
+        cruce_rs_do = _cruce_directo_entre(r1, d3) if (r1 and d3) else None
+        rad_safe_vs_dire_off = {
+            "radiant": [h["heroe"] for h in (r1, r5) if h],
+            "dire": [h["heroe"] for h in (d3, d4) if h],
+            "carry_vs_offlaner": (
+                {"radiant_hero": r1["heroe"], "dire_hero": d3["heroe"], **cruce_rs_do}
+                if (r1 and d3 and cruce_rs_do)
+                else None
+            ),
+        }
+
+    dire_safe_vs_rad_off = None
+    if d1 or d5 or r3 or r4:
+        cruce_ds_ro = _cruce_directo_entre(r3, d1) if (r3 and d1) else None
+        dire_safe_vs_rad_off = {
+            "dire": [h["heroe"] for h in (d1, d5) if h],
+            "radiant": [h["heroe"] for h in (r3, r4) if h],
+            "carry_vs_offlaner": (
+                {"radiant_hero": r3["heroe"], "dire_hero": d1["heroe"], **cruce_ds_ro}
+                if (r3 and d1 and cruce_ds_ro)
+                else None
+            ),
+        }
+
+    if mid_1v1 is None and rad_safe_vs_dire_off is None and dire_safe_vs_rad_off is None:
+        return None
+
+    return {
+        "mid_1v1": mid_1v1,
+        "radiant_safe_vs_dire_off": rad_safe_vs_dire_off,
+        "dire_safe_vs_radiant_off": dire_safe_vs_rad_off,
     }
 
 

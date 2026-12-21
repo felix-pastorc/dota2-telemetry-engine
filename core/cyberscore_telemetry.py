@@ -220,6 +220,8 @@ def _analizar_curva_diferencial(serie_raw, nombre_rad, nombre_dire, sufijo_metri
     last_time_sec = None
     trend_3m = "Sin datos de tendencia"
     trend_5m = "Sin datos de tendencia"
+    trend_3m_diff = None
+    trend_5m_diff = None
     checkpoints = {}
     peak_radiant = None
     peak_dire = None
@@ -273,16 +275,16 @@ def _analizar_curva_diferencial(serie_raw, nombre_rad, nombre_dire, sufijo_metri
                         punto_prev = d_p
                         break
                 if punto_prev is None:
-                    return "Sin datos de tendencia"
+                    return "Sin datos de tendencia", None
                 delta = diff_actual - punto_prev
                 if delta > 500:
-                    return f"📈 {nombre_rad} ganó +{delta:,} {sufijo_metrica} en los últimos {minutos_ventana} min"
+                    return f"📈 {nombre_rad} ganó +{delta:,} {sufijo_metrica} en los últimos {minutos_ventana} min", int(delta)
                 if delta < -500:
-                    return f"📈 {nombre_dire} ganó +{abs(delta):,} {sufijo_metrica} en los últimos {minutos_ventana} min"
-                return f"⚖️ Intercambio {sufijo_metrica} estable en los últimos {minutos_ventana} min"
+                    return f"📈 {nombre_dire} ganó +{abs(delta):,} {sufijo_metrica} en los últimos {minutos_ventana} min", int(delta)
+                return f"⚖️ Intercambio {sufijo_metrica} estable en los últimos {minutos_ventana} min", int(delta)
 
-            trend_3m = _calcular_tendencia(3)
-            trend_5m = _calcular_tendencia(5)
+            trend_3m, trend_3m_diff = _calcular_tendencia(3)
+            trend_5m, trend_5m_diff = _calcular_tendencia(5)
 
             for m_cp in (5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60, 65, 70, 75):
                 marca_seg = m_cp * 60
@@ -314,6 +316,8 @@ def _analizar_curva_diferencial(serie_raw, nombre_rad, nombre_dire, sufijo_metri
         "last_time_sec": last_time_sec,
         "trend_3m": trend_3m,
         "trend_5m": trend_5m,
+        "trend_3m_diff": trend_3m_diff,
+        "trend_5m_diff": trend_5m_diff,
         "checkpoints": checkpoints,
         "peak_radiant": peak_radiant,
         "peak_dire": peak_dire,
@@ -334,6 +338,8 @@ def formatear_ventaja_oro(match, nombre_rad, nombre_dire):
             "tendencia_ultimos_3_min": tendencia_str,
             "trend_3m": tendencia_str,
             "trend_5m": curva["trend_5m"],
+            "trend_3m_diff": None,
+            "trend_5m_diff": None,
             "checkpoints": curva["checkpoints"],
             "peak_radiant": curva["peak_radiant"],
             "peak_dire": curva["peak_dire"],
@@ -352,6 +358,8 @@ def formatear_ventaja_oro(match, nombre_rad, nombre_dire):
             "tendencia_ultimos_3_min": tendencia_str,
             "trend_3m": tendencia_str,
             "trend_5m": curva["trend_5m"],
+            "trend_3m_diff": curva["trend_3m_diff"],
+            "trend_5m_diff": curva["trend_5m_diff"],
             "checkpoints": curva["checkpoints"],
             "peak_radiant": curva["peak_radiant"],
             "peak_dire": curva["peak_dire"],
@@ -367,6 +375,8 @@ def formatear_ventaja_oro(match, nombre_rad, nombre_dire):
         "tendencia_ultimos_3_min": tendencia_str,
         "trend_3m": tendencia_str,
         "trend_5m": curva["trend_5m"],
+        "trend_3m_diff": curva["trend_3m_diff"],
+        "trend_5m_diff": curva["trend_5m_diff"],
         "checkpoints": curva["checkpoints"],
         "peak_radiant": curva["peak_radiant"],
         "peak_dire": curva["peak_dire"],

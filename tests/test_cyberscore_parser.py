@@ -295,6 +295,8 @@ class TestCyberScoreParser(unittest.TestCase):
         self.assertEqual(oro["checkpoints"], {"5m": 380, "10m": -664, "20m": 342, "30m": 3177})
         self.assertEqual(oro["peak_radiant"], {"diff": 4044, "time": "39:41"})
         self.assertEqual(oro["peak_dire"], {"diff": -664, "time": "10:00"})
+        self.assertIn("trend_3m_diff", oro)
+        self.assertIn("trend_5m_diff", oro)
 
         oro_vacio = cyberscore_parser.formatear_ventaja_oro({"networth": []}, "Rad", "Dire")
         self.assertIsNone(oro_vacio["diferencia_exacta_oro"])
