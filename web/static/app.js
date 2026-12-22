@@ -234,12 +234,12 @@
 
     const resEl = $("calc-results");
     if (!probRaw || !oddsRaw) {
-      resEl.innerHTML = `<div class="calc-empty">Ingresa probabilidad de Gemini (%) y cuota para evaluar valor.</div>`;
+      resEl.innerHTML = `<div class="calc-empty">Ingresa probabilidad estimada (%) y ratio de referencia para evaluar valor.</div>`;
       return;
     }
 
     if (!Number.isFinite(probPct) || probPct <= 0 || probPct >= 100 || !Number.isFinite(odds) || odds <= 1.0) {
-      resEl.innerHTML = `<div class="calc-empty">Valores fuera de rango: usa prob. 1-99% y cuota mayor a 1.00 (punto o coma decimal).</div>`;
+      resEl.innerHTML = `<div class="calc-empty">Valores fuera de rango: usa prob. 1-99% y ratio mayor a 1.00 (punto o coma decimal).</div>`;
       return;
     }
 
@@ -260,7 +260,7 @@
 
     if (isTierRisk) {
       if (ev >= 0.10) {
-        sigText = `ENTRAR +EV (TIER 3-4 OK) · ${selectedLabel}`;
+        sigText = `SEÑAL FAVORABLE (TIER 3-4 OK) · ${selectedLabel}`;
         sigCls = "sig-go";
         blocked = false;
       } else if (ev > 0) {
@@ -269,7 +269,7 @@
         blocked = true;
       }
     } else if (ev >= 0.05) {
-      sigText = `ENTRAR +EV · ${selectedLabel}`;
+      sigText = `SEÑAL FAVORABLE · ${selectedLabel}`;
       sigCls = "sig-go";
       blocked = false;
     } else if (ev > 0) {
@@ -283,13 +283,13 @@
       : `${(calcStakeFrac * 100).toFixed(2)}% · ${(bankroll * calcStakeFrac).toFixed(2)}`;
 
     resEl.innerHTML = `
-      <div class="calc-row"><span>Cuota justa</span><strong>${fair.toFixed(3)}</strong></div>
+      <div class="calc-row"><span>Ratio justo</span><strong>${fair.toFixed(3)}</strong></div>
       <div class="calc-row"><span>Mínimo +5% EV</span><strong>${minEv5.toFixed(3)}</strong></div>
       <div class="calc-row ${isTierRisk ? "is-threshold" : ""}">
         <span>Mínimo +10% EV${isTierRisk ? " (requerido)" : ""}</span><strong>${minEv10.toFixed(3)}</strong>
       </div>
-      <div class="calc-row"><span>EV % actual</span><strong>${evPct >= 0 ? "+" : ""}${evPct.toFixed(2)}%</strong></div>
-      <div class="calc-row ${blocked ? "is-blocked" : ""}"><span>Stake Kelly (${kellyFrac.toFixed(2)}x)</span><strong>${stakeText}</strong></div>
+      <div class="calc-row"><span>Valor esperado (%)</span><strong>${evPct >= 0 ? "+" : ""}${evPct.toFixed(2)}%</strong></div>
+      <div class="calc-row ${blocked ? "is-blocked" : ""}"><span>Ponderación Kelly (${kellyFrac.toFixed(2)}x)</span><strong>${stakeText}</strong></div>
       <div class="calc-signal ${sigCls}">${esc(sigText)}</div>
     `;
   }
@@ -383,7 +383,7 @@
     try {
       const cur = await apiJson(`/api/matches/load/${encodeURIComponent(fn)}`);
       renderCurrent(cur);
-      showToast("info", `Historial cargado (solo lectura): ${shortFilename(fn)}`, "Los archivos en disco son ciegos y no contienen cuotas.");
+      showToast("info", `Historial cargado (solo lectura): ${shortFilename(fn)}`, "Los archivos en disco son ciegos y no contienen referencias externas.");
       schedulePoll(300);
     } catch (err) {
       showToast("err", `Error cargando ${shortFilename(fn)}`, err.message, 6000);
@@ -408,8 +408,8 @@
       await navigator.clipboard.writeText(jsonText);
       const shortFn = shortFilename(appData.current?.json_filename || "payload.json");
       appData.hasCopiedCurrent = true;
-      setCopyStatus(`Copiado (${shortFn}) · 0 cuotas`, "is-ok", true);
-      showToast("ok", "JSON ciego copiado", `${shortFn} · verificado sin cuotas`);
+      setCopyStatus(`Copiado (${shortFn}) · 0 refs. externas`, "is-ok", true);
+      showToast("ok", "JSON ciego copiado", `${shortFn} · verificado sin referencias externas`);
 
       if (appData.autoRevealOnCopy && !appData.marketRevealed && !appData.current?.read_only) {
         setMarketRevealed(true);
@@ -793,7 +793,7 @@
       if (side) $("calc-side").value = side;
       if (odd) $("calc-odds").value = odd;
       updateCalculator();
-      showToast("info", "Cuota cargada en calculadora", `${side === "dire" ? "Dire" : "Radiant"} @ ${odd}`);
+      showToast("info", "Referencia cargada en el modelo", `${side === "dire" ? "Dire" : "Radiant"} @ ${odd}`);
       if (!String($("calc-prob").value || "").trim()) {
         $("calc-prob").focus();
       }
