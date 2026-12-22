@@ -90,16 +90,23 @@ El pipeline (`core/` y `browser/`) unifica datos procedentes de cinco fuentes he
 
 ```text
 .
+├── .github/workflows/ci.yml    # Integración continua (sintaxis Python + unittest)
 ├── assets/                     # Icono SVG de la aplicación
 ├── browser/                    # Gestión de Brave (Selenium/CDP) e interceptores JS
 ├── core/                       # APIs externas, parches, parser, estadística y match builder
 ├── tests/                      # Suite de 61 pruebas unitarias e integración (unittest)
 ├── web/                        # Servidor FastAPI, AppState, MatchWatcher y frontend estático
+│   ├── input.css               # Entrada Tailwind CSS
+│   └── static/                 # index.html, app.js, render.js, styles.css, tw.css
+│       └── vendor/             # Librerías locales offline (echarts.min.js, lucide.min.js)
 ├── config.py                   # Carga de .env, rutas relativas a PROJECT_ROOT y constantes
+├── DESIGN.md                   # Guía de sistema de diseño de la interfaz
 ├── run_web.py                  # Punto de entrada HTTP (FastAPI / Uvicorn)
 ├── run_cli.py                  # Interfaz interactiva por consola
 ├── lanzar_v2.sh                # Arranque web con detección de .venv o Python del sistema
-├── lanzar_app.sh               # Control de ciclo de vida local (start / app-window / stop)
+├── lanzar_app.sh               # Control de ciclo de vida en Linux (start / app-window / stop)
+├── lanzar_app.bat              # Arranque y control local en Windows
+├── detener_app.bat             # Detención del servidor local en Windows
 ├── instalar_acceso_directo.sh  # Registro opcional de lanzador .desktop en Linux
 ├── requirements.txt            # Dependencias Python
 └── .env.example                # Plantilla de variables de entorno
