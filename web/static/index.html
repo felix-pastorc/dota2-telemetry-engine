@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>IA DOTA v2 · Terminal +EV</title>
+  <title>IA DOTA v2 · Consola de Telemetría y Analítica</title>
   <link rel="icon" type="image/svg+xml" href="/favicon.ico" />
   <link rel="stylesheet" href="/static/tw.css" />
   <link rel="stylesheet" href="/static/styles.css" />
@@ -19,7 +19,7 @@
       </svg>
       <div class="brand-text">
         <span class="brand-title">IA DOTA v2</span>
-        <span class="brand-sub">Terminal +EV</span>
+        <span class="brand-sub">Consola de Telemetría</span>
       </div>
     </div>
 
@@ -82,7 +82,7 @@
         <div><dt><kbd>Ctrl</kbd>+<kbd>Enter</kbd></dt><dd>Extraer y seguir en vivo (Watch)</dd></div>
         <div><dt><kbd>Alt</kbd>+<kbd>C</kbd></dt><dd>Copiar JSON ciego</dd></div>
         <div><dt><kbd>Alt</kbd>+<kbd>G</kbd></dt><dd>Abrir Gemini</dd></div>
-        <div><dt><kbd>Alt</kbd>+<kbd>R</kbd></dt><dd>Revelar / ocultar cuotas</dd></div>
+        <div><dt><kbd>Alt</kbd>+<kbd>R</kbd></dt><dd>Mostrar / ocultar referencia externa</dd></div>
         <div><dt><kbd>Alt</kbd>+<kbd>P</kbd></dt><dd>Enfocar Prob. Gemini (%)</dd></div>
         <div><dt><kbd>Esc</kbd></dt><dd>Cerrar modales o menús</dd></div>
       </dl>
@@ -157,7 +157,7 @@
         </div>
 
         <div class="btn-grid-2">
-          <button id="btn-copy-json" class="btn btn-pri" type="button" disabled title="Verificar ausencia de cuotas y copiar payload ciego (Alt+C)">
+          <button id="btn-copy-json" class="btn btn-pri" type="button" disabled title="Verificar ausencia de referencias de mercado y copiar payload ciego (Alt+C)">
             <i data-lucide="copy" class="ico"></i>
             <span>Copiar JSON ciego</span>
           </button>
@@ -188,19 +188,19 @@
 
         <div class="copy-status-row">
           <div id="copy-status" class="copy-status" aria-live="polite">Sin payload cargado.</div>
-          <button id="btn-reveal-after-copy" class="btn-link hidden" type="button">Revelar cuotas</button>
+          <button id="btn-reveal-after-copy" class="btn-link hidden" type="button">Mostrar referencia</button>
         </div>
       </section>
 
       <section class="panel rail-section panel-market">
         <div class="panel-head">
           <div class="head-with-pill">
-            <h2>Mercado privado</h2>
+            <h2>Referencia de mercado</h2>
             <span class="pill pill-warn">Solo UI</span>
           </div>
-          <button id="btn-toggle-market" class="btn-ghost btn-xs" type="button" title="Mostrar u ocultar cuotas privadas (Alt+R)">
+          <button id="btn-toggle-market" class="btn-ghost btn-xs" type="button" title="Mostrar u ocultar referencia externa privada (Alt+R)">
             <i data-lucide="eye" class="ico ico-sm"></i>
-            <span>Revelar cuotas</span>
+            <span>Mostrar referencia</span>
           </button>
         </div>
 
@@ -209,7 +209,7 @@
           <div class="veil-actions">
             <button id="btn-reveal-market" class="btn btn-sec btn-sm" type="button">
               <i data-lucide="eye" class="ico"></i>
-              <span>Revelar cuotas</span>
+              <span>Mostrar referencia</span>
             </button>
             <label class="chk-inline" for="chk-auto-reveal">
               <input id="chk-auto-reveal" type="checkbox" />
@@ -219,19 +219,19 @@
         </div>
 
         <div id="market-box" class="market-box hidden">
-          Sin datos de cuotas en memoria.
+          Sin datos de referencia externa en memoria.
         </div>
       </section>
 
       <section class="panel rail-section panel-calc">
         <div class="panel-head">
-          <h2>Calculadora +EV / Kelly</h2>
+          <h2>Modelo de valor esperado</h2>
           <span id="ev-tier-pill" class="pill pill-muted">Standard</span>
         </div>
 
         <div class="calc-grid">
           <label class="calc-field calc-span2" for="calc-side">
-            <span>Lado a apostar</span>
+            <span>Equipo evaluado</span>
             <select id="calc-side">
               <option value="radiant">Radiant</option>
               <option value="dire">Dire</option>
@@ -242,15 +242,15 @@
             <input id="calc-prob" type="text" inputmode="decimal" autocomplete="off" placeholder="ej. 58.5" value="" />
           </label>
           <label class="calc-field" for="calc-odds">
-            <span>Cuota bookie</span>
+            <span>Ratio de referencia</span>
             <input id="calc-odds" type="text" inputmode="decimal" autocomplete="off" placeholder="ej. 1.95" value="" />
           </label>
           <label class="calc-field" for="calc-bankroll">
-            <span>Bankroll</span>
+            <span>Capital base</span>
             <input id="calc-bankroll" type="text" inputmode="decimal" autocomplete="off" placeholder="1000" value="1000" />
           </label>
-          <label class="calc-field" for="calc-kelly" title="Fracción de Kelly aplicada para controlar varianza">
-            <span>Fracción Kelly</span>
+          <label class="calc-field" for="calc-kelly" title="Factor de ponderación de Kelly aplicado para controlar varianza">
+            <span>Factor Kelly</span>
             <select id="calc-kelly">
               <option value="0.25" selected>0.25x</option>
               <option value="0.5">0.5x</option>
@@ -274,7 +274,7 @@
           </div>
           <div class="overview-pills">
             <span id="freshness-pill" class="pill pill-muted hidden" title="Antigüedad de la captura mostrada">—</span>
-            <span id="readonly-pill" class="pill pill-warn hidden" title="Los archivos históricos no incluyen cuotas de mercado">Historial · Solo lectura</span>
+            <span id="readonly-pill" class="pill pill-warn hidden" title="Los archivos históricos no incluyen referencias externas de mercado">Historial · Solo lectura</span>
             <span id="match-mode-pill" class="pill pill-muted">—</span>
           </div>
         </div>

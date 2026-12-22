@@ -457,7 +457,7 @@
     if (toggleBtn) {
       toggleBtn.innerHTML = revealed
         ? `<i data-lucide="eye-off" class="ico ico-sm"></i><span>Ocultar</span>`
-        : `<i data-lucide="eye" class="ico ico-sm"></i><span>Revelar cuotas</span>`;
+        : `<i data-lucide="eye" class="ico ico-sm"></i><span>Mostrar referencia</span>`;
     }
 
     if (!revealed) {
@@ -472,15 +472,15 @@
 
     if (!ciego) {
       box.className = "market-box muted";
-      box.textContent = "Sin datos de cuotas en memoria.";
+      box.textContent = "Sin datos de referencia externa en memoria.";
       refreshIcons(toggleBtn?.parentElement);
       return;
     }
     if (cur?.read_only || !mkt || mkt.mensaje) {
       box.className = "market-box muted";
       box.textContent = cur?.read_only
-        ? "JSON cargado desde historial (solo lectura): los archivos guardados son ciegos y no contienen cuotas de mercado."
-        : (stripDisplayEmojis(mkt?.mensaje) || "Sin cuotas registradas para esta captura.");
+        ? "JSON cargado desde historial (solo lectura): los archivos guardados son ciegos y no contienen referencias externas de mercado."
+        : (stripDisplayEmojis(mkt?.mensaje) || "Sin referencias externas registradas para esta captura.");
       refreshIcons(toggleBtn?.parentElement);
       return;
     }
@@ -499,7 +499,7 @@
       const numOdd = Number(oddVal).toFixed(2);
       const probTxt = probVal != null ? `${esc(probVal)}%` : "";
       return `
-        <button type="button" class="${cls}" data-fill-odds="${numOdd}" data-fill-side="${side}" title="Cargar ${esc(label)} @ ${numOdd} en calculadora">
+        <button type="button" class="${cls}" data-fill-odds="${numOdd}" data-fill-side="${side}" title="Cargar ${esc(label)} @ ${numOdd} en el modelo">
           <span class="odd-side">${esc(label)}</span>
           <span>${numOdd}${probTxt ? ` <span class="odd-meta">(${probTxt})</span>` : ""}</span>
         </button>`;
@@ -507,7 +507,7 @@
 
     const html = [
       `<div class="mkt-group">
-        <div class="mkt-title">Serie (${esc(mkt.formato_serie || "?")} · ${esc(mkt.marcador_serie || "0-0")}) — clic para cargar cuota</div>
+        <div class="mkt-title">Serie (${esc(mkt.formato_serie || "?")} · ${esc(mkt.marcador_serie || "0-0")}) — clic para cargar referencia</div>
         <div class="mkt-btn-pair">
           ${buildOddBtn("radiant", `Rad · ${radShort}`, mkt.promedio_cuota_radiant, mkt.prob_radiant)}
           ${buildOddBtn("dire", `Dire · ${direShort}`, mkt.promedio_cuota_dire, mkt.prob_dire)}
